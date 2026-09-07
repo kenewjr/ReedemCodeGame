@@ -28,6 +28,12 @@ export const GAME_REGISTRY = {
     name: "Neverness to Everness",
     redeemUrl: "https://nte.hotta.hk/",
     hasWebRedemption: false
+  },
+  zzz: {
+    id: "zzz",
+    name: "Zenless Zone Zero",
+    redeemUrl: "https://zenless.hoyoverse.com/redemption",
+    hasWebRedemption: true
   }
 };
 

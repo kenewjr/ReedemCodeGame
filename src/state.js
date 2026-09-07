@@ -10,7 +10,8 @@ export const DEFAULT_CONFIG = {
     genshin: { enabled: true },
     wuwa: { enabled: true },
     endfield: { enabled: true },
-    nte: { enabled: true }
+    nte: { enabled: true },
+    zzz: { enabled: true }
   },
   webhooks: [
     {
@@ -38,7 +39,11 @@ export function loadConfig() {
   try {
     const raw = fs.readFileSync(CONFIG_PATH, "utf8");
     const parsed = JSON.parse(raw);
-    _cachedConfig = { ...DEFAULT_CONFIG, ...parsed };
+    _cachedConfig = {
+      ...DEFAULT_CONFIG,
+      ...parsed,
+      games: { ...DEFAULT_CONFIG.games, ...(parsed.games || {}) }
+    };
     return _cachedConfig;
   } catch (err) {
     console.error("Failed to parse config.json, using defaults:", err);

@@ -101,7 +101,8 @@ export function renderDiscordEmbed(data, tags = "") {
     genshin: 0x0284c7,
     wuwa: 0x10b981,
     endfield: 0xf59e0b,
-    nte: 0xec4899
+    nte: 0xec4899,
+    zzz: 0xfacc15
   };
 
   let fullRedeemUrl = "";

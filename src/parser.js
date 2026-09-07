@@ -3,13 +3,14 @@ import * as cheerio from "cheerio";
 export const NON_CODES = new Set([
   // Games & Publishers
   "HONKAI", "GENSHIN", "STARRAIL", "WUTHERING", "WAVES", "IMPACT", "ARKNIGHTS", "ENDFIELD",
-  "NEVERNESS", "EVERNESS", "HOYOVERSE", "KUROGAMES", "MIHOYO", "FANDOM", "GAME8", "DESTRUCTOID",
+  "NEVERNESS", "EVERNESS", "ZENLESS", "ZONEZERO", "HOYOVERSE", "KUROGAMES", "MIHOYO", "FANDOM", "GAME8", "DESTRUCTOID",
   "PCGAMESN", "PCGAMER", "SILICONERA", "VG247", "ROCKPAPERSHOTGUN", "DOTGG", "GAMESRADAR",
   "UMAMUSUME", "CYBERPUNK", "PERSONA", "SONIC", "YU-GI", "YUGI", "YUGIOH",
 
   // Currencies & Item types (when alone)
   "PRIMOGEMS", "PRIMOGEM", "ASTRITE", "ASTRITES", "STELLAR", "CREDITS", "CREDIT", "ORUNDUM",
-  "MORA", "GENESIS", "CRYSTALS", "CRYSTAL", "COINS", "COIN", "RESONANCE", "LUNITE",
+  "MORA", "GENESIS", "CRYSTALS", "CRYSTAL", "COINS", "COIN", "RESONANCE", "LUNITE", "POLYCHROME",
+  "DENNY", "DENNIES", "BANGBOO",
 
   // Dates & Months
   "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER",
@@ -380,7 +381,7 @@ export function parseFandomWikitext(game, rawWikitext, sourceUrl) {
 
   const wikitext = rawWikitext.replace(/<!--[\s\S]*?-->/g, "");
 
-  if (game === "hsr") {
+  if (game === "hsr" || game === "zzz") {
     let currentStatus = "active";
     const templates = extractWikitextTemplates(wikitext, "Redemption Code Row");
 
@@ -408,7 +409,7 @@ export function parseFandomWikitext(game, rawWikitext, sourceUrl) {
         if (p.startsWith("ref=")) continue;
         if (["A", "G", "SEA", "CN", "NA", "EU", "SAR", "ALL", "GLOBAL"].includes(p.toUpperCase())) {
           server = formatServer(p);
-        } else if (p.includes("Stellar Jade") || p.includes("Credit") || p.includes("Traveler's Guide") || p.includes("Item List") || p.includes("Fuel") || p.includes("Variable") || p.includes("Aether") || p.includes("Heroic") || p.includes("Refined")) {
+        } else if (p.includes("Stellar Jade") || p.includes("Credit") || p.includes("Traveler's Guide") || p.includes("Item List") || p.includes("Fuel") || p.includes("Variable") || p.includes("Aether") || p.includes("Heroic") || p.includes("Refined") || p.includes("Polychrome") || p.includes("Denny") || p.includes("Investigator") || p.includes("W-Engine") || p.includes("Bangboo")) {
           rewards = cleanWikitextTemplate(p);
         } else if (p.match(/^\d{4}-\d{2}-\d{2}/) || /^(indef|exp|permanent|unknown)/i.test(p)) {
           if (!discovered && p.match(/^\d{4}-\d{2}-\d{2}/) && i === 4) {
@@ -428,7 +429,7 @@ export function parseFandomWikitext(game, rawWikitext, sourceUrl) {
         rewards: cleanRewards(rewards, rawCode),
         expires: expires || "Unknown",
         discovered,
-        notes: "Fandom HSR Wiki",
+        notes: game === "zzz" ? "Fandom ZZZ Wiki" : "Fandom HSR Wiki",
         sources: [sourceUrl]
       });
     }

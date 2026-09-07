@@ -1,4 +1,4 @@
-# RedeemRelay REST API Documentation (v3.2.0)
+# RedeemRelay REST API Documentation (v3.3.0)
 
 ## 1. Public Read-Only & Manual Code APIs (Rate Limited: 60 req/min per IP)
 
@@ -7,7 +7,7 @@ Returns current app version from `package.json`.
 
 **Response:**
 ```json
-{ "ok": true, "version": "3.2.0" }
+{ "ok": true, "version": "3.3.0" }
 ```
 
 ---
@@ -43,7 +43,7 @@ Code list with pagination and filters.
 **Query Parameters:**
 | Param | Values | Default |
 |-------|--------|---------|
-| `game` | `hsr`, `genshin`, `wuwa`, `endfield`, `nte` | all |
+| `game` | `hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz` | all |
 | `status` | `active`, `expired`, `unconfirmed` | all |
 | `code_type` | `redeem`, `anniversary`, `livestream`, `patch` | all |
 | `limit` | 1–1000 | 200 |
@@ -95,7 +95,8 @@ Breakdown count per game and status.
       "genshin": { "total": 52, "active": 15, "expired": 32, "unconfirmed": 5 },
       "wuwa": { "total": 21, "active": 5, "expired": 14, "unconfirmed": 2 },
       "endfield": { "total": 6, "active": 2, "expired": 3, "unconfirmed": 1 },
-      "nte": { "total": 4, "active": 0, "expired": 3, "unconfirmed": 1 }
+      "nte": { "total": 4, "active": 0, "expired": 3, "unconfirmed": 1 },
+      "zzz": { "total": 18, "active": 6, "expired": 10, "unconfirmed": 2 }
     }
   }
 }
@@ -104,7 +105,7 @@ Breakdown count per game and status.
 ---
 
 ### `GET /api/public/sources`
-Health status of all scraper sources (20+).
+Health status of all 30 scraper sources.
 
 ---
 
@@ -189,7 +190,7 @@ Bulk delete all expired codes for a specified game or all games.
 **Query Parameters:**
 | Param | Values | Default |
 |-------|--------|---------|
-| `game` | `all`, `hsr`, `genshin`, `wuwa`, `endfield`, `nte` | `all` |
+| `game` | `all`, `hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz` | `all` |
 
 **Response:**
 ```json

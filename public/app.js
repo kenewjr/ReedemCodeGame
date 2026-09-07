@@ -29,7 +29,7 @@ Mengambil breakdown total count asli per game dan status dari database.
 Mengambil status kesehatan dari sumber scraper.
 
 ### \`GET /api/public/games\`
-Mengambil daftar registry 5 game dan metadata.
+Mengambil daftar registry 6 game dan metadata.
 
 ### \`GET /api/public/logs\`
 Mengambil audit logs sistem.
@@ -166,7 +166,8 @@ function getGameBadge(game) {
     genshin: { icon: "/assets/icons/genshin.png", emoji: "⚔️", name: "Genshin" },
     wuwa: { icon: "/assets/icons/wuwa.png", emoji: "🌀", name: "WuWa" },
     endfield: { icon: "/assets/icons/endfield.png", emoji: "🛡️", name: "Endfield" },
-    nte: { icon: "/assets/icons/nte.png", emoji: "🌆", name: "NTE" }
+    nte: { icon: "/assets/icons/nte.png", emoji: "🌆", name: "NTE" },
+    zzz: { icon: "/assets/icons/zzz.png", emoji: "⚡", name: "ZZZ" }
   };
   const g = meta[game] || { icon: "", emoji: "🎮", name: game };
   const iconHtml = g.icon 
@@ -182,10 +183,11 @@ function getRedeemUrl(game, code) {
   if (game === "wuwa") return `https://wutheringwaves.kurogames.com/`;
   if (game === "endfield") return `https://endfield.gryphline.com/`;
   if (game === "nte") return `https://nte.hotta.hk/`;
+  if (game === "zzz") return `https://zenless.hoyoverse.com/redemption?code=${encodeURIComponent(code)}`;
   return "#";
 }
 
-// Render Dashboard 5-Game Matrix Cards
+// Render Dashboard 6-Game Matrix Cards
 function renderDashboardGameCards(summary = {}) {
   const container = document.getElementById("gameMatrixGrid");
   if (!container) return;
@@ -240,6 +242,16 @@ function renderDashboardGameCards(summary = {}) {
       colorClass: "card-nte",
       type: "Supernatural Urban RPG",
       webRedeem: false
+    },
+    {
+      id: "zzz",
+      name: "Zenless Zone Zero",
+      short: "Zenless Zero",
+      icon: "/assets/icons/zzz.png",
+      emoji: "⚡",
+      colorClass: "card-zzz",
+      type: "Urban Fantasy ARPG",
+      webRedeem: true
     }
   ];
 
@@ -671,7 +683,7 @@ function renderWebhooksList() {
   container.innerHTML = cachedWebhooks.map((hook, index) => {
     const isExpanded = expandedWebhookIndex === index;
     const collapsedClass = isExpanded ? "" : "collapsed";
-    const hookGames = Array.isArray(hook.games) ? hook.games : ["hsr", "genshin", "wuwa", "endfield", "nte"];
+    const hookGames = Array.isArray(hook.games) ? hook.games : ["hsr", "genshin", "wuwa", "endfield", "nte", "zzz"];
     const allGamesChecked = hook.allGames !== false;
     const statusBadge = hook.enabled 
       ? `<span class="status-pill-enabled">ENABLED</span>` 
@@ -742,6 +754,11 @@ function renderWebhooksList() {
             <label class="checkbox-label flex items-center gap-2 cursor-pointer select-none text-xs" style="${allGamesChecked ? 'opacity:0.5;' : ''}">
               <input type="checkbox" class="hook-game-nte accent-indigo w-4 h-4" ${hookGames.includes('nte') ? 'checked' : ''} ${allGamesChecked ? 'disabled' : ''} onchange="handleGameChange(this)"> 
               <span>NTE</span>
+            </label>
+
+            <label class="checkbox-label flex items-center gap-2 cursor-pointer select-none text-xs" style="${allGamesChecked ? 'opacity:0.5;' : ''}">
+              <input type="checkbox" class="hook-game-zzz accent-indigo w-4 h-4" ${hookGames.includes('zzz') ? 'checked' : ''} ${allGamesChecked ? 'disabled' : ''} onchange="handleGameChange(this)">
+              <span>ZZZ</span>
             </label>
           </div>
         </div>
@@ -837,7 +854,7 @@ function handleAllGamesChange(checkbox) {
   const card = checkbox.closest('.webhook-card-item');
   if (!card) return;
   
-  const gameCheckboxes = card.querySelectorAll('.hook-game-hsr, .hook-game-genshin, .hook-game-wuwa, .hook-game-endfield, .hook-game-nte');
+  const gameCheckboxes = card.querySelectorAll('.hook-game-hsr, .hook-game-genshin, .hook-game-wuwa, .hook-game-endfield, .hook-game-nte, .hook-game-zzz');
   const isChecked = checkbox.checked;
   
   gameCheckboxes.forEach(cb => {
@@ -862,8 +879,8 @@ function handleGameChange(checkbox) {
   if (!card) return;
   
   const allGamesCheckbox = card.querySelector('.hook-all-games');
-  const gameCheckboxes = card.querySelectorAll('.hook-game-hsr, .hook-game-genshin, .hook-game-wuwa, .hook-game-endfield, .hook-game-nte');
-  const checkedGames = card.querySelectorAll('.hook-game-hsr:checked, .hook-game-genshin:checked, .hook-game-wuwa:checked, .hook-game-endfield:checked, .hook-game-nte:checked');
+  const gameCheckboxes = card.querySelectorAll('.hook-game-hsr, .hook-game-genshin, .hook-game-wuwa, .hook-game-endfield, .hook-game-nte, .hook-game-zzz');
+  const checkedGames = card.querySelectorAll('.hook-game-hsr:checked, .hook-game-genshin:checked, .hook-game-wuwa:checked, .hook-game-endfield:checked, .hook-game-nte:checked, .hook-game-zzz:checked');
   
   // If any game is checked, uncheck All Games
   if (checkbox.checked && allGamesCheckbox) {
@@ -880,7 +897,8 @@ function handleGameChange(checkbox) {
     'genshin': 'Genshin',
     'wuwa': 'WuWa',
     'endfield': 'Endfield',
-    'nte': 'NTE'
+    'nte': 'NTE',
+    'zzz': 'ZZZ'
   };
   
   const selectedGames = Array.from(checkedGames).map(cb => {
@@ -923,7 +941,7 @@ async function addWebhookCard() {
     channelId: "",
     enabled: true,
     allGames: true,
-    games: ["hsr", "genshin", "wuwa", "endfield", "nte"],
+    games: ["hsr", "genshin", "wuwa", "endfield", "nte", "zzz"],
     rolesToTag: [],
     usersToTag: [],
     customMessage: ""
@@ -966,6 +984,7 @@ async function saveSingleWebhook(index) {
   if (card.querySelector(".hook-game-wuwa")?.checked) selectedGames.push("wuwa");
   if (card.querySelector(".hook-game-endfield")?.checked) selectedGames.push("endfield");
   if (card.querySelector(".hook-game-nte")?.checked) selectedGames.push("nte");
+  if (card.querySelector(".hook-game-zzz")?.checked) selectedGames.push("zzz");
 
   const channelId = card.querySelector(".hook-channelid").value.trim();
   if (channelId && !/^\d{17,20}$/.test(channelId)) {

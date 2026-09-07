@@ -4,7 +4,7 @@
 
 ```
                                   ┌───────────────────────────┐
-                                  │   20+ Scraper Sources     │
+                                  │    30 Scraper Sources     │
                                   │ (HoyoCodes JSON, Wikitext,│
                                   │   Cheerio Web Scrapers)   │
                                   └─────────────┬─────────────┘
@@ -61,7 +61,7 @@
 - **Transactions & Batching**: Used for multi-code insertions and delivery audit record keeping.
 
 ### 2.3 Scraper & Parser Registry (`src/sources.js` & `src/parser.js`)
-- **Registry Pattern**: Declarative scraper definitions for each of the 5 games (`hsr`, `genshin`, `wuwa`, `endfield`, `nte`).
+- **Registry Pattern**: 30 declarative scraper definitions for six games (`hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz`).
 - **Code Validation Engine (`isValidCode`)**: Pre-filters extracted strings to discard quantity multipliers (`X100`, `X4000`), concatenated reward words (`X10000ADVENTURER`), non-code UI artifacts, and brand tokens.
 - **Reward Sanitizer Pipeline (`cleanRewards`)**: Strips embedded code names, action labels (`Copied`, `▶︎ Redeem Code Link`), and dates to prevent description pollution.
 - **Parsers**:

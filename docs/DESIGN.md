@@ -32,6 +32,7 @@ RedeemRelay utilizes a **Modern Dark Glassmorphism** design system focused on hi
 - **Wuthering Waves (`wuwa`)**: `#2DD4BF` (Teal) — `🌀 WuWa`
 - **Arknights: Endfield (`endfield`)**: `#F87171` (Red) — `🛡️ Endfield`
 - **Neverness to Everness (`nte`)**: `#C084FC` (Purple) — `🌆 NTE`
+- **Zenless Zone Zero (`zzz`)**: `#FACC15` (Amber) with `#A3E635` (Lime) glow — `⚡ ZZZ`
 
 ---
 

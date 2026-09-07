@@ -35,6 +35,8 @@ When refactoring or updating `public/index.html` or `public/style.css`:
 3. **Empty-Scrape Protection**: If a scraper returns 0 codes, log a warning and do not purge existing active codes from database.
 4. **Strict Code Validation (`isValidCode`)**: Every scraped candidate code MUST pass `isValidCode()` validation. Quantity multipliers (`X100`, `X120`, `X4000`, `100X`), concatenated item strings (`X10000ADVENTURER`, `X30000HERO`), number-suffix tokens (`000NL`, `13TH`), and UI/site names (`VG247`, `COPIED`, `REDEEM`) must be rejected immediately.
 5. **Reward Anti-Pollution (`cleanRewards`)**: Rewards text must be sanitized to strip any instance of the code itself, UI action tokens (`Copied`, `▶︎ Redeem Code Link`), and date strings to prevent cross-contamination.
+6. **Game Registry Coverage**: `GAME_REGISTRY` and `DEFAULT_CONFIG.games` must contain all six slugs (`hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz`). Config loading must deep-merge `games` so older config files inherit newly supported games.
+7. **Source Toggle Consistency**: Poll progress and fetch loops must count only enabled sources whose game is enabled.
 
 ---
 

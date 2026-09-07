@@ -1,7 +1,7 @@
 # 📄 Product Requirements Document (PRD) — RedeemRelay
 
 ## 1. Executive Summary
-**RedeemRelay** is an enterprise-grade, 24/7 automated multi-game redeem code aggregator and notification relay system. It continuously monitors over 20 external sources (official JSON APIs, fandom wikis, gaming news portals) for active redemption codes across 5 major games, deduplicates and verifies them, and automatically broadcasts new codes to multiple Discord channels via Webhooks with optional Discord Announcement crossposting.
+**RedeemRelay** is an enterprise-grade, 24/7 automated multi-game redeem code aggregator and notification relay system. It continuously monitors 30 external sources (official JSON APIs, fandom wikis, gaming news portals) for active redemption codes across 6 major games, deduplicates and verifies them, and automatically broadcasts new codes to multiple Discord channels via Webhooks with optional Discord Announcement crossposting.
 
 ---
 
@@ -11,13 +11,14 @@
 3. **Wuthering Waves (WuWa)** (`wuwa`)
 4. **Arknights: Endfield** (`endfield`)
 5. **Neverness to Everness (NTE)** (`nte`)
+6. **Zenless Zone Zero (ZZZ)** (`zzz`)
 
 ---
 
 ## 3. Core Features & Capabilities
 
 ### 3.1 24/7 Automated Scraping & Anti-Bot Engine
-- **Multi-Source Fetching**: Scrapes 20+ web sources concurrently with jitter delay.
+- **Multi-Source Fetching**: Scrapes 30 web sources concurrently with jitter delay.
 - **Dual-Tier Fetcher Engine**:
   - **Tier 1 (Fast Native)**: Rotates User-Agents, `sec-ch-ua` headers, and exponential backoff retry.
   - **Tier 2 (Camofox Anti-Detect Fallback)**: Automatically routes traffic through side-by-side [Camofox Browser](https://github.com/jo-inc/camofox-browser) (`http://camofox:9377`) with C++ fingerprint spoofing when Cloudflare 403/429 block is detected.
@@ -44,12 +45,12 @@
 - **Auto-Publishing**: Support Discord Announcement channel crossposting via Bot Token.
 - **Role/User Mentions**: Tag specific Role IDs (`<@&id>`) or User IDs (`<@id>`).
 
-### 3.4 Modern Web Dashboard (v3.2.0 UI)
+### 3.4 Modern Web Dashboard (v3.3.0 UI)
 - **DaisyUI v4 + Tailwind CSS Dark Glassmorphism Theme**.
 - **Collapsible Sidebar**: Compact icon-only view toggleable on desktop & mobile drawer.
 - **Dedicated Redeem Codes Feed Tab (`#codesTab`)**: Full-screen table view with quick actions (Copy Active Codes, Delete Expired Codes) and column sorting.
 - **Direct Click-to-Copy UX**: Click on any code cell chip (`.code-clickable`) to copy code directly to clipboard (clean chip without redundant icon).
-- **Dashboard Hub Matrix & Activity Stream**: Real-time 5-game status matrix and recent code stream.
+- **Dashboard Hub Matrix & Activity Stream**: Real-time 6-game status matrix and recent code stream.
 - **Unified Quick Push & Force Broadcast Form Grid**: Pixel-aligned 3-column input layout with formal sub-labels.
 - **Streamlined Multi-Webhook Accordion**: Direct header switch toggle without opening collapse, compact form padding.
 - **Source Health Monitor**: Live HTTP status, failure counts, and circuit breaker status.

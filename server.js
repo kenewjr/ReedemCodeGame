@@ -124,7 +124,7 @@ async function runPoll() {
   const healthRecords = await getAllSourceHealth();
   const healthMap = new Map(healthRecords.map(h => [h.id, h]));
 
-  const activeSources = SOURCES.filter(s => s.enabled);
+  const activeSources = SOURCES.filter(s => s.enabled && config.games?.[s.game]?.enabled !== false);
   pollProgress = {
     phase: "fetching",
     runId,
@@ -143,7 +143,7 @@ async function runPoll() {
   const summary = { fetchedSources: 0, newCodes: 0, sentDeliveries: 0, errors: [] };
 
   try {
-    const enabledGameIds = Object.keys(GAME_REGISTRY);
+    const enabledGameIds = Object.keys(GAME_REGISTRY).filter(gameId => config.games?.[gameId]?.enabled !== false);
 
     // Group sources per game for concurrency & empty scrape safety net
     for (const gameId of enabledGameIds) {
@@ -581,6 +581,9 @@ const server = http.createServer(async (req, res) => {
     if (!body.game || !body.code) {
       return sendJson(400, { ok: false, error: "Missing required game or code" });
     }
+    if (!GAME_REGISTRY[body.game]) {
+      return sendJson(400, { ok: false, error: "Unsupported game" });
+    }
 
     const cand = {
       game: body.game,
@@ -605,6 +608,9 @@ const server = http.createServer(async (req, res) => {
     const body = await readBody();
     if (!body.game || !body.code || !body.status) {
       return sendJson(400, { ok: false, error: "Missing required fields: game, code, status" });
+    }
+    if (!GAME_REGISTRY[body.game] || !["active", "unconfirmed", "expired"].includes(body.status)) {
+      return sendJson(400, { ok: false, error: "Unsupported game or status" });
     }
 
     const updated = await updateCodeStatus(body.game, body.code.trim().toUpperCase(), body.status);
@@ -662,7 +668,7 @@ const server = http.createServer(async (req, res) => {
         channelId: body.channelId || "",
         enabled: body.enabled !== false,
         allGames: body.allGames !== false,
-        games: Array.isArray(body.games) ? body.games : ["hsr", "genshin", "wuwa", "endfield", "nte"],
+        games: Array.isArray(body.games) ? body.games : Object.keys(GAME_REGISTRY),
         rolesToTag: Array.isArray(body.rolesToTag) ? body.rolesToTag : [],
         usersToTag: Array.isArray(body.usersToTag) ? body.usersToTag : [],
         customMessage: body.customMessage || ""

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>RedeemRelay — Multi-Game Code Aggregator</title>
-  <meta name="description" content="24/7 automated redeem code aggregator for HSR, Genshin, WuWa, Endfield and NTE with Discord webhook relay.">
+  <title>RedeemRelay — Multi-Game Redeem Code Aggregator</title>
+  <meta name="description" content="24/7 redeem code aggregator for Honkai: Star Rail, Genshin Impact, Wuthering Waves, Arknights: Endfield, Neverness to Everness, and Zenless Zone Zero with Discord webhook relay.">
   <!-- DaisyUI + Tailwind CDN -->
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.10/dist/full.min.css" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=3.0.0">
+  <link rel="stylesheet" href="style.css?v=3.3.0">
 </head>
 <body class="min-h-screen overflow-x-hidden">
 
@@ -42,7 +42,7 @@
           </div>
           <div class="logo-text">
             <h2>RedeemRelay</h2>
-            <span class="version-tag">v3.2.0 • 24/7 Engine</span>
+            <span class="version-tag">v3.3.0 • 24/7 Engine</span>
           </div>
         </div>
         <button id="btnToggleSidebarCollapse" class="btn-sidebar-collapse" title="Toggle Sidebar">
@@ -142,7 +142,7 @@
               </div>
               <div class="stat-data">
                 <span class="stat-value" id="statTotalCodes">0</span>
-                <span class="stat-label">Total Codes (5 Games)</span>
+                <span class="stat-label">Total Codes (6 Games)</span>
               </div>
             </div>
 
@@ -177,12 +177,12 @@
             </div>
           </section>
 
-          <!-- 5-Game Realtime Matrix Grid -->
+          <!-- 6-Game Realtime Matrix Grid -->
           <div class="mb-12">
             <div class="flex-between mb-8">
               <div>
                 <h3 class="font-bold text-sm text-white">🎮 Game Coverage &amp; Code Breakdown</h3>
-                <span class="text-xs text-muted">Real-time code availability across 5 supported titles</span>
+                <span class="text-xs text-muted">Real-time code availability across 6 supported titles</span>
               </div>
             </div>
             <div id="gameMatrixGrid" class="game-matrix-grid">
@@ -236,6 +236,7 @@
                           <option value="wuwa">🌀 Wuthering Waves</option>
                           <option value="endfield">🛡️ Arknights: Endfield</option>
                           <option value="nte">🌆 Neverness to Everness</option>
+                          <option value="zzz">⚡ Zenless Zone Zero</option>
                         </select>
                       </div>
                       <div class="form-field">
@@ -284,6 +285,7 @@
                         <option value="wuwa">WuWa Only</option>
                         <option value="endfield">Endfield Only</option>
                         <option value="nte">NTE Only</option>
+                        <option value="zzz">ZZZ Only</option>
                       </select>
                     </div>
                     <div class="form-field">
@@ -339,6 +341,7 @@
                   <button class="pill pill-wuwa" data-game="wuwa">WuWa</button>
                   <button class="pill pill-endfield" data-game="endfield">Endfield</button>
                   <button class="pill pill-nte" data-game="nte">NTE</button>
+                  <button class="pill pill-zzz" data-game="zzz">ZZZ</button>
                 </div>
               </div>
               <div class="filter-group">
@@ -390,7 +393,7 @@
             <div class="panel-toolbar">
               <div class="toolbar-title">
                 <h3>🌐 Source Health Monitor</h3>
-                <span class="subtitle">Real-time status of multi-source scrapers and API fetchers across 5 games</span>
+                <span class="subtitle">Real-time status of multi-source scrapers and API fetchers across 6 games</span>
               </div>
               <button class="btn btn-secondary btn-sm" id="btnRefreshSources">Refresh Status</button>
             </div>
@@ -518,6 +521,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=2.4.1"></script>
+  <script src="app.js?v=3.3.0"></script>
 </body>
 </html>

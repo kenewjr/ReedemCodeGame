@@ -35,6 +35,13 @@ export const SOURCES = [
     url: "https://www.destructoid.com/honkai-star-rail-codes/",
     enabled: true
   },
+  {
+    id: "hsr-siliconera",
+    game: "hsr",
+    type: "html-cheerio",
+    url: "https://www.siliconera.com/honkai-star-rail-codes/",
+    enabled: true
+  },
 
   // Genshin Impact
   {
@@ -132,6 +139,13 @@ export const SOURCES = [
     url: "https://www.gamesradar.com/games/rpg/arknights-endfield-codes/",
     enabled: true
   },
+  {
+    id: "endfield-destructoid",
+    game: "endfield",
+    type: "html-cheerio",
+    url: "https://www.destructoid.com/arknights-endfield-codes/",
+    enabled: true
+  },
 
   // Neverness to Everness
   {
@@ -153,6 +167,57 @@ export const SOURCES = [
     game: "nte",
     type: "html-cheerio",
     url: "https://game8.co/games/Neverness-to-Everness/archives/593718",
+    enabled: true
+  },
+
+  // Zenless Zone Zero
+  {
+    id: "zzz-hoyo-codes",
+    game: "zzz",
+    type: "hoyo-codes-json",
+    url: "https://hoyo-codes.seria.moe/codes?game=nap",
+    enabled: true
+  },
+  {
+    id: "zzz-fandom",
+    game: "zzz",
+    type: "fandom-wikitext",
+    url: "https://zenless-zone-zero.fandom.com/api.php?action=parse&page=Redemption_Code&prop=wikitext&format=json",
+    enabled: true
+  },
+  {
+    id: "zzz-game8",
+    game: "zzz",
+    type: "html-cheerio",
+    url: "https://game8.co/games/Zenless-Zone-Zero/archives/435683",
+    enabled: true
+  },
+  {
+    id: "zzz-pcgamesn",
+    game: "zzz",
+    type: "html-cheerio",
+    url: "https://www.pcgamesn.com/zenless-zone-zero/codes",
+    enabled: true
+  },
+  {
+    id: "zzz-siliconera",
+    game: "zzz",
+    type: "html-cheerio",
+    url: "https://www.siliconera.com/zenless-zone-zero-codes/",
+    enabled: true
+  },
+  {
+    id: "zzz-vg247",
+    game: "zzz",
+    type: "html-cheerio",
+    url: "https://www.vg247.com/zenless-zone-zero-codes",
+    enabled: true
+  },
+  {
+    id: "zzz-destructoid",
+    game: "zzz",
+    type: "html-cheerio",
+    url: "https://www.destructoid.com/zenless-zone-zero-codes/",
     enabled: true
   }
 ];

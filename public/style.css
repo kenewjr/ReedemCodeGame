@@ -717,6 +717,7 @@ body.sidebar-collapsed .main-wrapper { margin-left: var(--sidebar-collapsed-w); 
 .game-badge-wuwa     { border-color: rgba(45,212,191,0.25); }
 .game-badge-endfield { border-color: rgba(248,113,113,0.25); }
 .game-badge-nte      { border-color: rgba(192,132,252,0.25); }
+.game-badge-zzz      { border-color: rgba(250,204,21,0.32); }
 
 .game-icon-img {
   width: 20px; height: 20px;
@@ -729,7 +730,7 @@ body.sidebar-collapsed .main-wrapper { margin-left: var(--sidebar-collapsed-w); 
 /* ═══════════════════════ GAME MATRIX CARDS (DASHBOARD) ═══════════════════════ */
 .game-matrix-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 20px;
 }
@@ -762,6 +763,7 @@ body.sidebar-collapsed .main-wrapper { margin-left: var(--sidebar-collapsed-w); 
 .game-matrix-card.card-wuwa:hover     { border-color: rgba(45,212,191,0.5); }
 .game-matrix-card.card-endfield:hover { border-color: rgba(248,113,113,0.5); }
 .game-matrix-card.card-nte:hover      { border-color: rgba(192,132,252,0.5); }
+.game-matrix-card.card-zzz:hover      { border-color: rgba(250,204,21,0.58); box-shadow: 0 12px 36px rgba(0,0,0,0.4), 0 0 22px rgba(163,230,53,0.12); }
 
 .card-top {
   display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
@@ -1001,12 +1003,14 @@ body.sidebar-collapsed .main-wrapper { margin-left: var(--sidebar-collapsed-w); 
 .pill-wuwa.active     { background: rgba(45,212,191,0.18);  color: #2DD4BF; border-color: rgba(45,212,191,0.35); }
 .pill-endfield.active { background: rgba(248,113,113,0.18); color: #F87171; border-color: rgba(248,113,113,0.35); }
 .pill-nte.active      { background: rgba(192,132,252,0.18); color: #C084FC; border-color: rgba(192,132,252,0.35); }
+.pill-zzz.active      { background: linear-gradient(135deg, rgba(250,204,21,0.2), rgba(163,230,53,0.12)); color: #FACC15; border-color: rgba(250,204,21,0.42); box-shadow: 0 0 12px rgba(250,204,21,0.1); }
 
 .pill-hsr:hover      { color: #818CF8; border-color: rgba(129,140,248,0.25); }
 .pill-genshin:hover  { color: #FB923C; border-color: rgba(251,146,60,0.25); }
 .pill-wuwa:hover     { color: #2DD4BF; border-color: rgba(45,212,191,0.25); }
 .pill-endfield:hover { color: #F87171; border-color: rgba(248,113,113,0.25); }
 .pill-nte:hover      { color: #C084FC; border-color: rgba(192,132,252,0.25); }
+.pill-zzz:hover      { color: #FACC15; border-color: rgba(250,204,21,0.32); }
 
 .badge-count-pill {
   background: rgba(129,140,248,0.12);

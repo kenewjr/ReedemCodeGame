@@ -34,7 +34,22 @@ import {
 
 import { renderMessage, renderDiscordEmbed, formatTags, formatRewards } from "./src/template.js";
 import { sendDiscordWebhook, publishDiscordMessage } from "./src/discord.js";
+import { GAME_REGISTRY } from "./src/games/registry.js";
+import { SOURCES } from "./src/sources.js";
+import { DEFAULT_CONFIG, loadConfig } from "./src/state.js";
 import { checkRateLimit, isValidChannelId } from "./server.js";
+
+test("Zenless Zone Zero - Registry, Sources & Legacy Config Migration", () => {
+  assert.equal(GAME_REGISTRY.zzz.name, "Zenless Zone Zero");
+  assert.equal(GAME_REGISTRY.zzz.hasWebRedemption, true);
+  assert.equal(DEFAULT_CONFIG.games.zzz.enabled, true);
+  assert.equal(loadConfig().games.zzz.enabled, true);
+
+  const zzzSources = SOURCES.filter(source => source.game === "zzz");
+  assert.equal(zzzSources.length, 7);
+  assert.ok(zzzSources.some(source => source.url.includes("game=nap")));
+  assert.ok(zzzSources.some(source => source.type === "fandom-wikitext"));
+});
 
 test("Database Layer - Async Init & 3-Tier Lifecycle", async () => {
   await initDb();
@@ -194,6 +209,20 @@ test("Parser - Fandom Wikitext (Genshin Expired section, HSR indefinite expiry, 
   assert.equal(parsedWuwa[0].code, "WUTHERINGGIFT");
   assert.equal(parsedWuwa[0].rewards, "Astrite*50");
   assert.equal(parsedWuwa[0].expires, "Unknown");
+
+  const zzzWikitext = `
+<!--active-->
+{{Redemption Code Row|ZENLESSGIFT|ref=|A|{{Item List|Polychrome*50;Official Investigator Log*2|mode=br}}|2024-07-04|indef}}
+{{Redemption Code Row|ZZZ31REMIELLE|ref=|G|{{Item List|Polychrome*60;Denny*6,666|mode=br}}|2026-07-17|unknown}}
+  `;
+  const parsedZzz = parseFandomWikitext("zzz", zzzWikitext, "https://zenless-zone-zero.fandom.com");
+  assert.equal(parsedZzz.length, 2);
+  assert.equal(parsedZzz[0].code, "ZENLESSGIFT");
+  assert.equal(parsedZzz[0].server, "All");
+  assert.equal(parsedZzz[0].rewards, "Polychrome*50, Official Investigator Log*2");
+  assert.equal(parsedZzz[0].expires, "Permanent");
+  assert.equal(parsedZzz[0].notes, "Fandom ZZZ Wiki");
+  assert.equal(parsedZzz[1].server, "Global");
 });
 
 test("Parser - Server and Expiry Formatting Helpers", () => {
@@ -251,6 +280,11 @@ test("Discord Embed Generator & Missing Web Redemption Handling", () => {
   // 3. Endfield has NO web redemption -> Redeem Link field omitted
   const embedEndfield = renderDiscordEmbed({ game: "endfield", code: "ENDFIELD789", rewards: "Orundum*500" });
   assert.ok(!embedEndfield.embeds[0].fields.some(f => f.name === "Redeem Link"));
+
+  // 4. ZZZ has official web redemption -> includes official Redeem Link field
+  const embedZzz = renderDiscordEmbed({ game: "zzz", code: "ZENLESSGIFT", rewards: "Polychrome*50" });
+  assert.ok(embedZzz.embeds[0].fields.some(f => f.name === "Redeem Link" && f.value.includes("https://zenless.hoyoverse.com/redemption?code=ZENLESSGIFT")));
+  assert.equal(embedZzz.embeds[0].color, 0xfacc15);
 });
 
 test("Circuit Breaker - Backoff State on 5 Consecutive Failures", async () => {
@@ -737,6 +771,21 @@ test("Parser - Cheerio Strictly Rejects How to Redeem and Guide Lists", () => {
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].code, "REALCODE2026");
   assert.equal(parsed[0].rewards, "100 Stellar Jade");
+});
+
+test("Parser - Zenless Zone Zero HTML Table", () => {
+  const html = `
+    <h2>Active Zenless Zone Zero Codes</h2>
+    <table>
+      <tr><th>Code</th><th>Rewards</th></tr>
+      <tr><td><strong>ZZZTEST2026</strong></td><td>60 Polychrome, 6,666 Denny</td></tr>
+    </table>
+  `;
+  const parsed = parseHtmlCheerio("zzz", html, "https://example.com/zenless-zone-zero-codes");
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].game, "zzz");
+  assert.equal(parsed[0].code, "ZZZTEST2026");
+  assert.equal(parsed[0].rewards, "60 Polychrome, 6,666 Denny");
 });
 
 // Auto-cleanup test database and remove all dummy test codes

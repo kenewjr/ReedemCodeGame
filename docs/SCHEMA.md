@@ -10,7 +10,7 @@ Stores redeem code records collected across all sources and games.
 | Column | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PRIMARY KEY AUTOINCREMENT | Unique record ID |
-| `game` | TEXT | NOT NULL | Game identifier (`hsr`, `genshin`, `wuwa`, `endfield`, `nte`) |
+| `game` | TEXT | NOT NULL | Game identifier (`hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz`) |
 | `code` | TEXT | NOT NULL | Upper-case sanitized redemption code string |
 | `code_type` | TEXT | DEFAULT 'redeem' | Category: `redeem`, `anniversary`, `livestream`, `patch` |
 | `status` | TEXT | DEFAULT 'unconfirmed'| Lifecycle: `active`, `unconfirmed`, `expired` |
@@ -84,7 +84,8 @@ System operational audit logs.
     "genshin": { "enabled": true },
     "wuwa": { "enabled": true },
     "endfield": { "enabled": true },
-    "nte": { "enabled": true }
+    "nte": { "enabled": true },
+    "zzz": { "enabled": true }
   },
   "webhooks": [
     {
@@ -93,7 +94,7 @@ System operational audit logs.
       "url": "https://discord.com/api/webhooks/...",
       "enabled": true,
       "allGames": true,
-      "games": ["hsr", "genshin", "wuwa", "endfield", "nte"],
+      "games": ["hsr", "genshin", "wuwa", "endfield", "nte", "zzz"],
       "autoPublish": false,
       "channelId": "",
       "rolesToTag": [],

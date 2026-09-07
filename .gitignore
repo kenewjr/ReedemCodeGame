@@ -31,3 +31,6 @@ npm-debug.log*
 
 # Project memory (internal dev notes)
 PROJECT_MEMORY.md
+
+# Local scratch & preview artifacts
+scratch/
