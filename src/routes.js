@@ -8,7 +8,7 @@ import pkg from "../package.json" with { type: "json" };
 import { loadConfig, saveConfig } from "./state.js";
 import { GAME_REGISTRY } from "./games/registry.js";
 import { renderMessage, renderDiscordEmbed, formatTags } from "./template.js";
-import { sendDiscordWebhook, publishDiscordMessage } from "./discord.js";
+import { sendDiscordWebhook } from "./discord.js";
 // Simple sliding window in-memory Rate Limiter per IP for /api/public/*
 const rateLimitMap = new Map();
 function checkRateLimit(ip, limit = 60, windowMs = 60000) {
@@ -388,17 +388,13 @@ export async function handleRequest(req, res) {
 
           if (delivery.ok) {
             sentCount++;
-            await recordDelivery(record.game, record.code, hook.id, "force_send", delivery.messageId, "");
-
-            // Execute Discord Auto-Publish Crossposting if enabled
-            if (hook.autoPublish && config.discordBotToken && hook.channelId && delivery.messageId) {
-              const pubRes = await publishDiscordMessage(hook.channelId, delivery.messageId, config.discordBotToken);
-              if (pubRes.ok) {
-                await addLog("INFO", "AUTO_PUBLISH", `Crossposted message ${delivery.messageId} to announcement channel ${hook.channelId}`);
-              } else {
-                await addLog("WARN", "AUTO_PUBLISH_FAILED", `Failed to crosspost message ${delivery.messageId}: ${pubRes.error}`, { channelId: hook.channelId, error: pubRes.error });
-              }
-            }
+            const publish = hook.autoPublish && config.discordBotToken && hook.channelId && delivery.messageId;
+            // A repeated broadcast of the same code has its own Discord message.
+            const transition = publish ? {
+              sql: `INSERT INTO delivery_queue (game, code, webhook_id, event_type, message_id) VALUES (?, ?, ?, ?, ?)`,
+              args: [record.game, record.code, hook.id, `force_send:${delivery.messageId}`, delivery.messageId]
+            } : null;
+            await recordDelivery(record.game, record.code, hook.id, "force_send", delivery.messageId, "", transition);
           } else {
             failedCount++;
             const errMsg = `${record.code} -> ${hook.name}: ${delivery.error}`;

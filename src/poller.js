@@ -95,7 +95,7 @@ async function runPoll(signal = AbortSignal.timeout(60000)) {
         const jitter = Math.floor(Math.random() * 100) + 50;
         await new Promise(r => setTimeout(r, jitter));
 
-        const res = await fetchWithBypass(src.url, { timeoutMs: 10000, signal });
+        const res = await fetchWithBypass(src.url, { timeoutMs: src.timeoutMs ?? 10000, signal });
         httpStatus = res.status;
 
         if (!res.ok) {

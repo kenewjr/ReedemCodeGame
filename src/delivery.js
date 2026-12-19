@@ -15,6 +15,11 @@ export async function queueStatus() {
 }
 
 const MAX_ATTEMPTS = 5;
+const CROSSPOST_GAP_MS = 10_000;
+const cooldown = (scope, until) => ({
+  sql: `INSERT INTO discord_cooldowns VALUES (?,?) ON CONFLICT(scope) DO UPDATE SET until_ms=max(until_ms, excluded.until_ms)`,
+  args: [scope, until]
+});
 let busy = false;
 
 // Store only identifiers. Resolve current credentials and game permissions at dispatch.
@@ -24,17 +29,19 @@ export async function drainQueue(config) {
   busy = true;
   try {
     const db = getDbClient();
+    const channels = Object.fromEntries((config.webhooks || []).map(h => [h.id, `crosspost:${h.channelId}`]));
     const { rows } = await db.execute({
-      sql: `SELECT q.* FROM delivery_queue q
+      sql: `SELECT q.*, c.value AS channel_scope FROM delivery_queue q
+            LEFT JOIN json_each(?) c ON q.message_id <> '' AND c.key=q.webhook_id
             WHERE q.state IN ('pending','retry','sending') AND q.due <= ?
-            AND NOT EXISTS (SELECT 1 FROM discord_cooldowns WHERE scope IN ('*',q.webhook_id) AND until_ms > ?)
-            ORDER BY q.id LIMIT 50`, args: [Date.now(), Date.now()]
+            AND NOT EXISTS (SELECT 1 FROM discord_cooldowns WHERE scope IN ('*',q.webhook_id,c.value) AND until_ms > ?)
+            ORDER BY q.id LIMIT 50`, args: [JSON.stringify(channels), Date.now(), Date.now()]
     });
     const blocked = new Set();
-    const last = new Map(rows.map(j => [JSON.stringify([j.webhook_id, j.game]), j.id]));
+    const last = new Map(rows.filter(j => !j.message_id).map(j => [JSON.stringify([j.webhook_id, j.game]), j.id]));
     for (const job of rows) {
       const { id, game, code, webhook_id: hookId, event_type: event } = job;
-      if (blocked.has(hookId)) continue;
+      if (blocked.has(hookId) || blocked.has(job.channel_scope)) continue;
       // Expired sending leases are recoverable after a crash. Claim one job at a time.
       const claim = await db.execute({
         sql: `UPDATE delivery_queue SET state='sending', due=? WHERE id=? AND state=? AND due=?`,
@@ -49,10 +56,11 @@ export async function drainQueue(config) {
         continue;
       }
       const record = (await db.execute({ sql: "SELECT * FROM codes WHERE game=? AND code=?", args: [game, code] })).rows[0];
+      const forceSend = event.startsWith("force_send:");
       let response;
-      if (!hook?.enabled || !hook.url || !allowsGame(hook, game) || config.games?.[game]?.enabled === false) {
+      if (!hook?.enabled || !hook.url || !allowsGame(hook, game) || (!forceSend && config.games?.[game]?.enabled === false)) {
         response = { error: "Destination disabled or removed" };
-      } else if (!record || (event === "expired_code") !== (record.status === "expired")) {
+      } else if (!record || (!forceSend && (event === "expired_code") !== (record.status === "expired"))) {
         response = { error: "Code removed or status changed" };
       } else if (job.message_id) {
         response = hook.autoPublish && hook.channelId && config.discordBotToken
@@ -66,7 +74,8 @@ export async function drainQueue(config) {
       }
       if (response.ok) {
         if (job.message_id) {
-          await db.execute(remove);
+          blocked.add(job.channel_scope);
+          await db.batch([remove, cooldown(job.channel_scope, Date.now() + CROSSPOST_GAP_MS)], "write");
           await addLog("INFO", "AUTO_PUBLISH", `Crossposted ${code} to ${hookId}`);
         } else {
           const publish = hook.autoPublish && config.discordBotToken && hook.channelId && response.messageId;
@@ -80,15 +89,16 @@ export async function drainQueue(config) {
         }
         continue;
       }
-      const attempts = job.attempts + 1;
+      // Discord throttling is a scheduled wait, not a failed delivery attempt.
+      const attempts = job.attempts + (response.retryAfterMs && job.message_id ? 0 : 1);
       const state = response.retryable && attempts < MAX_ATTEMPTS ? "retry" : "failed";
       const due = Date.now() + (response.retryAfterMs || 5000 * 2 ** (attempts - 1));
       const updates = [{ sql: `UPDATE delivery_queue SET state=?, attempts=?, due=?, error=? WHERE id=?`,
         args: [state, attempts, due, response.error, id] }];
       if (response.retryAfterMs) {
-        blocked.add(hookId);
-        updates.push({ sql: `INSERT INTO discord_cooldowns VALUES (?,?) ON CONFLICT(scope) DO UPDATE SET until_ms=max(until_ms, excluded.until_ms)`,
-          args: [response.global ? "*" : hookId, due] });
+        const scope = job.channel_scope || hookId;
+        blocked.add(scope);
+        updates.push(cooldown(response.global ? "*" : scope, due));
       }
       await db.batch(updates, "write");
       const message = `${hookId} / ${code} (${state}): ${response.error}`;

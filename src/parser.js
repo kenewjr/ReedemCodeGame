@@ -86,7 +86,7 @@ export function isValidCode(raw) {
   if (/^\d{3,}[A-Z]{1,2}$/i.test(s) || /^\d+(ST|ND|RD|TH)$/i.test(s)) return false;
 
   // Reject URL prefixes or code row headers
-  if (/^(HTTP|HTTPS|WWW|COM|NET|ORG|HTML)/i.test(s)) return false;
+  if (/^(HTTP|WWW|COM$|NET|ORG|HTML)/i.test(s)) return false;
   if (/^CODE\s*ROW/i.test(s) || /HEADER|FOOTER|NOTACODE/i.test(s)) return false;
 
   return true;
@@ -540,7 +540,7 @@ export function parseHtmlCheerio(game, html, sourceUrl) {
 
   $("li button[data-copy-text]").remove();
   // Remove boilerplates & non-content areas
-  $("script, style, nav, header, footer, aside, .sidebar, .widget, .comments, #comments, .nav, .footer, .ad-container, .advertisement, .toc, #toc, .breadcrumb, .related-posts, .share-buttons").remove();
+  $("script, style, nav, header, footer, aside, .sidebar, .widget:not(.widget-contentparsed), .comments, #comments, .nav, .footer, .ad-container, .advertisement, .toc, #toc, .breadcrumb, .related-posts, .share-buttons").remove();
 
   const EXCLUDE_HEADING_REGEX = /\b(how\s*to\s*(redeem|claim|use|get|enter)|steps\s*to|where\s*to|what\s*are|other\s*ways|faq|frequently|characters?|tier\s*list|builds?|banners?|reruns?|weapons?|bosses?|enemies?|guides?|walkthrough|quests?|system\s*requirements?|platforms?|schedule|news|related|comments?|patch\s*notes?|archive|wiki)\b/i;
   const CODE_HEADING_REGEX = /\b(active|working|live|new|latest|current|valid|expired|old|livestream|stream|promo|redemption|gift|all\s*codes)\s*(codes?|rewards?)?\b/i;
@@ -556,7 +556,8 @@ export function parseHtmlCheerio(game, html, sourceUrl) {
 
     // Check table headers & inputs
     const thText = $(tbl).find("th").text().toLowerCase();
-    const hasCodeInput = $(tbl).find("input.a-clipboard__textInput, input[type='text'], a[href*='code=']").length > 0;
+    const copyTable = $(tbl).find("td [data-copy-code]").length > 0;
+    const hasCodeInput = copyTable || $(tbl).find("input.a-clipboard__textInput, input[type='text'], a[href*='code=']").length > 0;
     const isCodeHeading = CODE_HEADING_REGEX.test(prevHeading);
     const isCodeTh = /\b(code|promo|gift|redemption|voucher)\b/i.test(thText);
 
@@ -564,10 +565,11 @@ export function parseHtmlCheerio(game, html, sourceUrl) {
     if (!hasCodeInput && !isCodeTh && !isCodeHeading) return;
 
     let sectionStatus = "unconfirmed";
+    const intro = copyTable ? $(tbl).closest(".table-wrapper").prev("p").text().trim() : "";
     const contextText = (prevHeading + " " + container.text()).slice(0, 1000);
-    if (/expired|old codes|out of date|no longer work/i.test(prevHeading || contextText)) {
+    if (/expired|inactive|old codes|out of date|no longer work/i.test(`${prevHeading} ${intro}`.trim() || contextText)) {
       sectionStatus = "expired";
-    } else if (/active|working|live codes|latest codes|new codes/i.test(prevHeading || contextText)) {
+    } else if (/^here are .*codes:/i.test(intro) || /active|working|live codes|latest codes|new codes/i.test(prevHeading || contextText)) {
       sectionStatus = "active";
     }
 
@@ -575,7 +577,11 @@ export function parseHtmlCheerio(game, html, sourceUrl) {
       const tds = $(tr).find("td");
       if (!tds.length) return; // Header row
 
-      let extractedCode = "";
+      const copyControls = tds.find("[data-copy-code]");
+      const copyCode = copyControls.attr("data-copy-code")?.trim();
+      copyControls.remove();
+      if (copyTable && !copyCode && /^codes?$/i.test(tds.first().text().trim())) return;
+      let extractedCode = copyCode && isValidCode(copyCode) ? copyCode.toUpperCase() : "";
       let rawRewards = "";
       let rawExpiry = "";
 
@@ -605,8 +611,8 @@ export function parseHtmlCheerio(game, html, sourceUrl) {
         }
       }
 
-      // 4. Check first cell plain text only if table has code header or code heading
-      if (!extractedCode && (isCodeTh || isCodeHeading) && tds.length > 0) {
+      // 4. Mixed copy tables may also contain plain codes.
+      if (!extractedCode && (copyTable || isCodeTh || isCodeHeading)) {
         const firstTdText = $(tds[0]).text().trim();
         const segments = firstTdText.split(/[\s;,/\n\r\t]+/).filter(Boolean);
         for (const seg of segments) {
@@ -657,12 +663,14 @@ export function parseHtmlCheerio(game, html, sourceUrl) {
 
     // Strictly skip non-code or tutorial lists
     if (EXCLUDE_HEADING_REGEX.test(prevHeading)) return;
-    if (!CODE_HEADING_REGEX.test(prevHeading)) return;
+    const gameList = (game === "wuwa" && /^Wuthering Waves codes$/i.test($(list).prev("h2").text().trim())) ||
+      (game === "endfield" && /^Arknights: Endfield codes$/i.test($(list).prevAll("h2, h3, p, ul").first().text().trim()));
+    if (!gameList && !CODE_HEADING_REGEX.test(prevHeading)) return;
 
     let sectionStatus = "unconfirmed";
     if (/expired|old codes|out of date|no longer work/i.test(prevHeading)) {
       sectionStatus = "expired";
-    } else if (/active|working|live codes|latest codes|new codes/i.test(prevHeading)) {
+    } else if (gameList || /active|working|live codes|latest codes|new codes/i.test(prevHeading)) {
       sectionStatus = "active";
     }
 

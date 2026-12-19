@@ -1009,6 +1009,72 @@ test("Queue dashboard lists exhausted retries without secrets", async t => {
   }
 });
 
+test("Copy tables respect expired headings despite generic introductions", () => {
+  const html = `<h2>Expired codes</h2><p>Here are all the HSR codes:</p><div class="table-wrapper"><table>
+    <tr><td><button data-copy-code="PAST1234">Copy code</button></td><td>50 Jade</td></tr></table></div>`;
+  assert.deepEqual(parseHtmlCheerio("hsr", html, "https://www.pcgamesn.com/hsr").map(i => [i.code, i.status]),
+    [["PAST1234", "expired"]]);
+});
+
+test("Copy tables keep plain rows and ignore headers and copy labels in other columns", () => {
+  const html = `<table><tr><td><strong>Codes</strong></td><td>Rewards</td></tr>
+    <tr><td>PLAIN123</td><td>50 Jade</td></tr>
+    <tr><td>Bonus</td><td>100 Jade <button data-copy-code="BONUS456">Copy code</button></td></tr></table>`;
+  assert.deepEqual(parseHtmlCheerio("hsr", html, "https://www.pcgamesn.com/hsr").map(i => [i.code, i.rewards]),
+    [["PLAIN123", "50 Jade"], ["BONUS456", "100 Jade"]]);
+});
+
+test("PCGamesN copy tables and PC Gamer active list exclude inactive codes", () => {
+  assert.equal(isValidCode("COMEBACK"), true);
+  const table = `<p>Here are all the new HSR codes:</p><div class="table-wrapper"><div class="table-rail"><table>
+    <tr><td><strong>Codes</strong></td><td>Rewards</td></tr>
+    <tr><td><strong>7B4VU9SSYEVT</strong><span data-copy-code="7B4VU9SSYEVT">Copy code</span></td><td>50 stellar jade</td></tr></table></div></div>`;
+  const list = `<div class="widget widget-contentparsed"><h2>Wuthering Waves codes</h2><ul><li><strong>WUTHERINGGIFT </strong>- 50 Astrite</li></ul>
+    <p><strong>Inactive codes</strong></p><ul><li><strong>DCARD3VN7M</strong></li></ul>`;
+  const codes = items => items.map(x => [x.code, x.status]);
+  assert.deepEqual(codes(parseHtmlCheerio("hsr", table, "https://www.pcgamesn.com/hsr")), [["7B4VU9SSYEVT", "active"]]);
+  assert.deepEqual(codes(parseHtmlCheerio("wuwa", list, "https://www.pcgamer.com/ww")), [["WUTHERINGGIFT", "active"]]);
+});
+
+test("GamesRadar distinguishes illustrated active list from expired codes", () => {
+  const html = `<h2>Arknights: Endfield codes</h2><figure></figure><ul><li><strong>ENDFIELDGIFT –</strong> 150 Oroberyl</li></ul>
+    <h2>Expired Arknight: Endfield codes</h2><ul><li><del>ENDFIELDSTEAM</del> – 8000 T-Creds</li></ul>`;
+  assert.deepEqual(parseHtmlCheerio("endfield", html, "https://www.gamesradar.com/").map(i => [i.code, i.status]),
+    [["ENDFIELDGIFT", "active"], ["ENDFIELDSTEAM", "expired"]]);
+});
+
+test("Crosspost burst waits per channel and survives repeated 429 without resending", async t => {
+  const { getDbClient } = await import("./src/db.js");
+  const { drainQueue } = await import("./src/delivery.js");
+  await initDb();
+  const db = getDbClient();
+  const webhooks = ["burst-a", "burst-b"].map(id => ({ ...queueHook, id, autoPublish: true, channelId: "123456789012345679" }));
+  const config = { webhooks, discordBotToken: "fixture" };
+  let now = Date.now(), sends = 0, limits = 5;
+  t.mock.method(Date, "now", () => now);
+  const published = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    if (!url.endsWith("/crosspost")) return Response.json({ id: String(++sends) });
+    if (published.length === 3 && limits-- > 0) return Response.json({ retry_after: 60 }, { status: 429 });
+    published.push(url.split("/").at(-2));
+    return new Response(null, { status: 204 });
+  });
+  for (const code of ["QJH82KNP", "QJH82KNQ", "QJH82KNR"]) await saveCodeCandidate(queueCode(code), webhooks);
+  await drainQueue(config);
+  await drainQueue(config);
+  now += 9999;
+  await drainQueue(config);
+  assert.deepEqual(published, ["1"]);
+  for (let i = 0; i < 3; i++) { now += 10000; await drainQueue(config); }
+  assert.equal(limits, 4);
+  now += 59999;
+  await drainQueue(config);
+  assert.equal(limits, 4);
+  for (let i = 0; i < 7; i++) { now += 60000; await drainQueue(config); }
+  assert.equal(sends, 6);
+  assert.deepEqual(published, ["1", "2", "3", "4", "5", "6"]);
+});
+
 test("Queue recovers a stale lease and retries crosspost without another webhook", async t => {
   const { getDbClient } = await import("./src/db.js");
   const { drainQueue } = await import("./src/delivery.js");
@@ -1351,6 +1417,68 @@ test("Silver Palace: merge verified lists without copy buttons or guide text", a
   assert.equal(saved.length, 1);
   assert.equal(saved[0].record.verified_count, 3);
   assert.equal(saved[0].record.status, "active");
+});
+
+test("Mixed queue tags only the last webhook before a Force Send crosspost", async t => {
+  const { getDbClient } = await import("./src/db.js");
+  const { drainQueue } = await import("./src/delivery.js");
+  await initDb();
+  const hook = { ...queueHook, id: "mixed", rolesToTag: ["123"], usersToTag: ["456"],
+    autoPublish: true, channelId: "123456789012345670" };
+  const config = { webhooks: [hook], discordBotToken: "fixture" };
+  const db = getDbClient();
+  t.after(async () => { await db.execute("DELETE FROM delivery_queue WHERE webhook_id='mixed'"); });
+  for (const code of ["MXTK908A", "MXTK908B"]) await saveCodeCandidate(queueCode(code), [hook]);
+  await db.execute(`INSERT INTO delivery_queue (game,code,webhook_id,event_type,message_id)
+    VALUES ('hsr','MXTK908A','mixed','force_send:789','789')`);
+  const contents = [];
+  let published = 0;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.endsWith("/crosspost")) { published++; return Response.json({}); }
+    contents.push(JSON.parse(opts.body).content || "");
+    return Response.json({ id: String(contents.length) });
+  });
+  await drainQueue(config);
+  assert.equal(published, 1);
+  assert.deepEqual(contents, ["", "<@&123> <@456>"]);
+});
+
+test("Force send queues each crosspost even for repeated broadcasts", async t => {
+  const api = await localApi(t);
+  const { getDbClient } = await import("./src/db.js");
+  const config = loadConfig();
+  const original = { games: config.games, webhooks: config.webhooks, discordBotToken: config.discordBotToken };
+  t.after(() => Object.assign(config, original));
+  config.games = { ...config.games, silverpalace: { enabled: false } };
+  config.webhooks = [{ ...queueHook, id: "force-test", autoPublish: true, channelId: "123456789012345677" }];
+  config.discordBotToken = "fixture";
+  await saveCodeCandidate({ ...queueCode("XQJH82KNY"), game: "silverpalace" }, []);
+  const local = globalThis.fetch;
+  let sends = 0, publishes = 0;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (new URL(url).hostname === "127.0.0.1") return local(url, opts);
+    if (url.endsWith("/crosspost")) {
+      publishes++;
+      return Response.json({});
+    }
+    return Response.json({ id: String(++sends) });
+  });
+  for (let i = 0; i < 2; i++) {
+    const res = await api("/api/force-send", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ game: "silverpalace" }) });
+    assert.ok((await res.json()).sentCount > 0);
+  }
+  assert.equal(publishes, 0);
+  const jobs = await getDbClient().execute("SELECT message_id FROM delivery_queue WHERE webhook_id='force-test'");
+  assert.equal(new Set(jobs.rows.map(j => j.message_id)).size, sends);
+  const { drainQueue } = await import("./src/delivery.js");
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  for (const job of jobs.rows) {
+    await drainQueue(config);
+    now += 10000;
+  }
+  assert.equal(publishes, sends);
 });
 
 test("Silver Palace: dashboard offers game filters, manual entry, broadcast and webhook choice", async t => {

@@ -198,6 +198,7 @@ export const SOURCES = [
   },
   {
     id: "endfield-gamesradar",
+    timeoutMs: 30000,
     game: "endfield",
     type: "html-cheerio",
     url: "https://www.gamesradar.com/games/rpg/arknights-endfield-codes/",
@@ -242,6 +243,7 @@ export const SOURCES = [
   },
   {
     id: "nte-dotgg",
+    timeoutMs: 20000,
     game: "nte",
     type: "html-cheerio",
     url: "https://dotgg.gg/nte/codes",
