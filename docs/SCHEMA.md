@@ -10,7 +10,7 @@ Stores redeem code records collected across all sources and games.
 | Column | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PRIMARY KEY AUTOINCREMENT | Unique record ID |
-| `game` | TEXT | NOT NULL | Game identifier (`hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz`) |
+| `game` | TEXT | NOT NULL | Game identifier (`hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz`, `silverpalace`) |
 | `code` | TEXT | NOT NULL | Upper-case sanitized redemption code string |
 | `code_type` | TEXT | DEFAULT 'redeem' | Category: `redeem`, `anniversary`, `livestream`, `patch` |
 | `status` | TEXT | DEFAULT 'unconfirmed'| Lifecycle: `active`, `unconfirmed`, `expired` |
@@ -72,6 +72,18 @@ System operational audit logs.
 
 ---
 
+### Delivery queue (v3.4.0)
+
+`delivery_queue` holds one automatic job per `(game, code, webhook_id, event_type)` in the same SQLite batch as the candidate write. `message_id` indicates a pending crosspost. Successful sends are recorded in `deliveries`; finished jobs leave the queue. `discord_cooldowns` persists per-hook and global (`*`) deadlines. Never reuse a webhook ID for another destination.
+
+Single worker: up to 50 jobs per pass; 60 s sending lease. Retry network, 408, 429 and 5xx errors up to five total attempts per stage. Backoff 5/10/20/40 seconds unless Discord specifies a cooldown. Expired leases can retry; a crash after Discord accepts a POST but before SQLite records it can still duplicate a post. Failed rows remain for inspection. Old errors, test messages and manual force-send are not automatically replayed.
+
+### Performance and retention (v3.5.0)
+
+`idx_codes_feed` and `idx_codes_game_feed` match the default status priority and descending last-seen order. The poller merges duplicates by game and normalized code before writing one atomic SQLite batch per game, including its delivery jobs.
+
+By default, startup and daily maintenance remove INFO logs older than 14 days, other logs and finished runs older than 30 days, and elapsed Discord cooldowns. Set `PRUNE_HISTORY=0` **before startup** to disable retention. Back up `data/` before upgrading. No codes, pending jobs, open runs or delivery receipts are pruned by this maintenance task.
+
 ## 2. Configuration Schema (`data/config.json`)
 
 ```json
@@ -85,7 +97,8 @@ System operational audit logs.
     "wuwa": { "enabled": true },
     "endfield": { "enabled": true },
     "nte": { "enabled": true },
-    "zzz": { "enabled": true }
+    "zzz": { "enabled": true },
+    "silverpalace": { "enabled": true }
   },
   "webhooks": [
     {
@@ -94,7 +107,7 @@ System operational audit logs.
       "url": "https://discord.com/api/webhooks/...",
       "enabled": true,
       "allGames": true,
-      "games": ["hsr", "genshin", "wuwa", "endfield", "nte", "zzz"],
+      "games": ["hsr", "genshin", "wuwa", "endfield", "nte", "zzz", "silverpalace"],
       "autoPublish": false,
       "channelId": "",
       "rolesToTag": [],
@@ -112,7 +125,7 @@ System operational audit logs.
 ## 3. REST API Payloads & Endpoints
 
 ### 3.1 `GET /api/public/codes`
-**Query Parameters**: `limit` (default 50), `offset` (default 0), `game`, `status`, `search`, `sort`, `order`  
+**Query Parameters**: `limit` (default 50), `offset` (default 0), `game`, `status`, `search`, `sort`, `order`
 **Response**:
 ```json
 {

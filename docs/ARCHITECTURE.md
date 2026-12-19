@@ -1,10 +1,21 @@
 # 🏗️ System Architecture — RedeemRelay
 
+## v4.0.0 module boundaries
+
+- `server.js`: HTTP listener, startup, retention, queue and scheduler lifecycle. Existing test and CLI entry points remain compatible.
+- `src/routes.js`: request routing, rate limits and per-process HTTP metrics. `src/http.js`: static assets, conditional requests and compression. `src/cache.js`: shared API cache, invalidated when the poll finishes or a code changes.
+- `src/poller.js`: live poll state, scheduling, fetching, parsing and batch dispatch. `src/delivery.js`: durable queue and independent retries.
+- `public/app.js`: ES module entry, navigation and forms. `common.js`, `codes.js`, `webhooks.js`, `monitor.js`: shared UI, feed, destinations and diagnostics. Serve over HTTP; no bundler required. Logs → Runtime performance refreshes on opening Logs or clicking Refresh metrics.
+
+## Runtime limits
+
+Source polling uses up to four hostname groups concurrently, serially within a hostname, with a 60 s network budget. Writes preserve configured source order. Database work and Discord delivery are outside the network budget. API cache: 64 keys, 10 s TTL. Static cache: 24 files of up to 512 KiB each before compression, lazy async Brotli quality 4 / gzip and weak ETag revalidation. See SCHEMA.md for retention settings.
+
 ## 1. High-Level System Architecture
 
 ```
                                   ┌───────────────────────────┐
-                                  │    30 Scraper Sources     │
+                                  │    46 Scraper Sources     │
                                   │ (HoyoCodes JSON, Wikitext,│
                                   │   Cheerio Web Scrapers)   │
                                   └─────────────┬─────────────┘
@@ -57,11 +68,11 @@
 
 ### 2.2 Async Database Layer (`src/db.js`)
 - Powered by **`@libsql/client`** for non-blocking SQLite execution on Node's single-threaded event loop.
-- **Schema Tables**: `codes`, `deliveries`, `source_health`, `runs`, `system_logs`.
+- **Schema Tables**: `codes`, `deliveries`, `source_health`, `runs`, `system_logs`, `delivery_queue`, `discord_cooldowns`.
 - **Transactions & Batching**: Used for multi-code insertions and delivery audit record keeping.
 
 ### 2.3 Scraper & Parser Registry (`src/sources.js` & `src/parser.js`)
-- **Registry Pattern**: 30 declarative scraper definitions for six games (`hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz`).
+- **Registry Pattern**: 46 declarative scraper definitions for seven games (`hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz`, `silverpalace`).
 - **Code Validation Engine (`isValidCode`)**: Pre-filters extracted strings to discard quantity multipliers (`X100`, `X4000`), concatenated reward words (`X10000ADVENTURER`), non-code UI artifacts, and brand tokens.
 - **Reward Sanitizer Pipeline (`cleanRewards`)**: Strips embedded code names, action labels (`Copied`, `▶︎ Redeem Code Link`), and dates to prevent description pollution.
 - **Parsers**:
@@ -71,7 +82,7 @@
 
 ### 2.4 Discord Webhook Relay (`src/discord.js` & `src/template.js`)
 - Multi-webhook dispatch with configurable payload substitution (`{{gameName}}`, `{{code}}`, `{{rewards}}`, `{{redeemUrl}}`).
-- Built-in `AbortController` timeout (8s) and rate-limit retry handling (HTTP 429).
+- Built-in `AbortSignal.timeout` deadline (8s) and rate-limit retry handling (HTTP 429).
 - Discord Bot API integration for auto-publishing announcement channel messages (`/channels/{id}/messages/{msgId}/crosspost`).
 
 ### 2.5 Web Dashboard UI (`public/`)

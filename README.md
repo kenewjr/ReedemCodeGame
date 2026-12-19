@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/YOUR_USERNAME/reedemcode/actions/workflows/ci.yml/badge.svg)](https://github.com/kenewjr/reedemcode/actions/workflows/ci.yml)
 
-24/7 multi-game redeem code aggregator. Scrapes 30 sources, deduplicates via SQLite, and broadcasts new codes to multiple Discord webhooks automatically.
+24/7 multi-game redeem code aggregator. Scrapes 46 sources, deduplicates via SQLite, and broadcasts new codes to multiple Discord webhooks automatically.
 
 ## Supported Games
 
@@ -14,6 +14,7 @@
 | Arknights: Endfield | ❌ | Game8, GamesRadar, Destructoid |
 | Neverness to Everness | ❌ | PCGamesN, DotGG, Game8 |
 | Zenless Zone Zero | ✅ | HoyoCodes API, Fandom Wiki, Game8, PCGamesN, Siliconera, VG247, Destructoid |
+| Silver Palace | In-game: Settings → Account → Redemption Code | [Beebom](https://beebom.com/silver-palace-codes/), [Pocket Gamer](https://www.pocketgamer.com/silver-palace/available-codes-and-how-to-redeem-them/) |
 
 ## Features
 
@@ -26,7 +27,7 @@
 - **3-tier code lifecycle** — `unconfirmed` → `active` → `expired` with smart auto-expiry and bulk deletion (`DELETE /api/config/codes/expired`)
 - **Direct Click-to-Copy UX** — one-click code copy on feed table and dashboard stream (clean chip typography)
 - **Circuit breaker** — backoff on repeatedly failing sources
-- **Modern Web Dashboard (v3.3.0)** — dark glassmorphism UI with six-game coverage, dedicated feed tab, source health, webhook manager, and pixel-aligned Quick Push grid
+- **Modern Web Dashboard (v4.1.0)** — dark glassmorphism UI with seven-game coverage, dedicated feed tab, source health, webhook manager, and pixel-aligned Quick Push grid
 - **REST API (v3.3.0)** — public read-only + admin protected management endpoints
 - **Docker ready** — side-by-side with Camofox browser container
 
@@ -46,7 +47,7 @@ npm install
 
 # 2. Setup config
 cp data/config.example.json data/config.json
-# Edit data/config.json — set adminToken, webhook URL, etc.
+# Edit data/config.json — set webhook URL and game preferences.
 
 # 3. Start server
 npm start
@@ -61,7 +62,7 @@ cp data/config.example.json data/config.json
 # Edit data/config.json
 
 # 2. Configure environment in docker-compose.yml
-# Set ADMIN_TOKEN, DISCORD_WEBHOOK_URL, etc.
+# Set DISCORD_WEBHOOK_URL and review network access before launch.
 
 # 3. Start containers (app + Camofox anti-bot browser)
 docker compose up -d --build
@@ -115,6 +116,8 @@ Full documentation: **[docs/API.md](docs/API.md)**
 | `GET /api/public/codes/count` | Count breakdown per game/status |
 | `GET /api/public/sources` | Source health status |
 | `GET /api/public/games` | Game registry metadata |
+| `GET /api/public/metrics` | Runtime performance snapshot |
+| `GET /api/public/deliveries` | Delivery queue status |
 | `GET /api/public/logs` | System audit logs |
 | `POST /api/manual-code` | Insert code manually |
 
@@ -129,6 +132,10 @@ Full documentation: **[docs/API.md](docs/API.md)**
 | `POST /api/test-webhook` | Send test message |
 | `POST /api/force-send` | Force-broadcast codes to webhooks |
 
+## Runtime monitoring
+
+Open **Logs → Runtime performance** for process memory, mean HTTP response time, request count, 5xx errors, uptime and last poll duration. Use **Refresh metrics** for a new snapshot. The counters reset on restart. Keep the dashboard on a trusted network or behind an authenticated reverse proxy.
+
 ## Testing
 
 ```bash
@@ -136,22 +143,27 @@ Full documentation: **[docs/API.md](docs/API.md)**
 npm test
 ```
 
-Tests cover: six-game registry/config coverage, ZZZ parsers, DB lifecycle, pagination, auto-expiry, parser (HoyoCodes JSON, Fandom Wikitext, Cheerio HTML), Discord embed generation, circuit breaker, webhook payload handling, token normalization, channel ID validation, and audit logging.
+Tests cover: seven-game registry/config coverage, ZZZ parsers, DB lifecycle, pagination, auto-expiry, parser (HoyoCodes JSON, Fandom Wikitext, Cheerio HTML), Discord embed generation, circuit breaker, webhook payload handling, token normalization, channel ID validation, and audit logging.
 
 ## Project Structure
 
 ```
-├── server.js              # HTTP server, auth, rate limiter, polling engine
+├── server.js              # HTTP listener and startup
 ├── src/
+│   ├── routes.js          # API routes, rate limiting and request metrics
+│   ├── http.js            # Static files and compression
+│   ├── cache.js           # Shared API cache
+│   ├── poller.js          # Poll state and scheduler
+│   ├── delivery.js        # Durable Discord jobs
 │   ├── db.js              # SQLite via @libsql/client (async)
 │   ├── fetcher.js         # Dual-tier anti-bot fetcher
 │   ├── parser.js          # HoyoCodes JSON + Fandom Wikitext + Cheerio HTML parsers
-│   ├── sources.js         # 30 scraper source definitions
+│   ├── sources.js         # 46 scraper source definitions
 │   ├── discord.js         # Webhook sender + announcement crosspost
 │   ├── template.js        # Message template engine + Discord embeds
 │   ├── state.js           # Config file reader/writer
 │   └── games/
-│       └── registry.js    # 6-game registry with redeem URLs
+│       └── registry.js    # 7-game registry with redeem URLs
 ├── public/                # Web Dashboard (HTML/CSS/JS)
 ├── docs/API.md            # API documentation
 ├── test.js                # Test suite (node:test)

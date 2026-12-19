@@ -2,14 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
 // Set isolated DB path for testing
-process.env.TEST_DB_PATH = `data/test_redeem_${Date.now()}.sqlite`;
+const testDir = fs.mkdtempSync(join(tmpdir(), "relay-suite-"));
+process.env.TEST_DB_PATH = pathToFileURL(join(testDir, "test.sqlite")).href.slice(5);
 
 import { 
   initDb, 
   saveCodeCandidate, 
   getCodeRecords, 
   getCodeCounts, 
+  allowsGame,
   runAutoExpiryCleanup,
   deleteExpiredCodes,
   upsertSourceHealth,
@@ -37,7 +43,8 @@ import { sendDiscordWebhook, publishDiscordMessage } from "./src/discord.js";
 import { GAME_REGISTRY } from "./src/games/registry.js";
 import { SOURCES } from "./src/sources.js";
 import { DEFAULT_CONFIG, loadConfig } from "./src/state.js";
-import { checkRateLimit, isValidChannelId } from "./server.js";
+// Import only after TEST_DB_PATH is set: static ESM imports run before assignments.
+const { checkRateLimit, isValidChannelId, runPoll } = await import("./server.js");
 
 test("Zenless Zone Zero - Registry, Sources & Legacy Config Migration", () => {
   assert.equal(GAME_REGISTRY.zzz.name, "Zenless Zone Zero");
@@ -46,7 +53,7 @@ test("Zenless Zone Zero - Registry, Sources & Legacy Config Migration", () => {
   assert.equal(loadConfig().games.zzz.enabled, true);
 
   const zzzSources = SOURCES.filter(source => source.game === "zzz");
-  assert.equal(zzzSources.length, 7);
+  assert.equal(zzzSources.length, 9);
   assert.ok(zzzSources.some(source => source.url.includes("game=nap")));
   assert.ok(zzzSources.some(source => source.type === "fandom-wikitext"));
 });
@@ -441,8 +448,9 @@ test("System Logging - AUTO_PUBLISH_FAILED Audit Logging on Crosspost Error", as
 
 test("HTTP Server - Compression & Cache-Control Headers", async () => {
   const { server } = await import("./server.js");
-  const port = 3999;
-  await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
+  await initDb();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
 
   try {
     // 1. Test Brotli compression on static file (> 256B)
@@ -463,10 +471,7 @@ test("HTTP Server - Compression & Cache-Control Headers", async () => {
 });
 
 test("Webhook Game Scoping Filter - All Games vs Specific Games Matching", () => {
-  const isGameAllowed = (hook, game) => {
-    const hookGames = Array.isArray(hook.games) ? hook.games : [];
-    return hook.allGames !== false || hookGames.length === 0 || hookGames.includes(game);
-  };
+  const isGameAllowed = allowsGame;
 
   // Case 1: allGames = true -> allowed for all games
   assert.equal(isGameAllowed({ allGames: true, games: ["hsr"] }, "genshin"), true);
@@ -476,8 +481,8 @@ test("Webhook Game Scoping Filter - All Games vs Specific Games Matching", () =>
   assert.equal(isGameAllowed({ allGames: false, games: ["hsr", "wuwa"] }, "wuwa"), true);
   assert.equal(isGameAllowed({ allGames: false, games: ["hsr", "wuwa"] }, "genshin"), false);
 
-  // Case 3: allGames = false & empty games array -> default fallback allowed
-  assert.equal(isGameAllowed({ allGames: false, games: [] }, "nte"), true);
+  // An explicitly empty selection must not broadcast to every game.
+  assert.equal(isGameAllowed({ allGames: false, games: [] }, "nte"), false);
 });
 
 test("Database Candidate Safety - Handles undefined/null optional fields without throwing", async () => {
@@ -788,27 +793,585 @@ test("Parser - Zenless Zone Zero HTML Table", () => {
   assert.equal(parsed[0].rewards, "60 Polychrome, 6,666 Denny");
 });
 
-// Auto-cleanup test database and remove all dummy test codes
+test("Restart preserves accepted manual codes in production mode", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const cwd = fs.mkdtempSync(join(tmpdir(), "relay-db-"));
+  try {
+    const dbUrl = new URL("./src/db.js", import.meta.url).href;
+    const script = `import { initDb, saveCodeCandidate, getDbClient } from ${JSON.stringify(dbUrl)};
+      await initDb();
+      for (const code of ["PAGZ89ABC", "EXPLORER99", "123ABCZXY"]) {
+        await saveCodeCandidate({ game: "hsr", code, isManual: true, status: "active" });
+      }
+      await initDb();
+      console.log((await getDbClient().execute("SELECT code FROM codes WHERE is_manual = 1")).rows.length);
+      getDbClient().close();`;
+    const count = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+      cwd, env: { ...process.env, TEST_DB_PATH: "" }, encoding: "utf8"
+    });
+    assert.equal(count.trim(), "3");
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("Restart retains Permanent expiry", async () => {
+  await initDb();
+  const candidate = { game: "hsr", code: "ZXK93ABTQ", expires: "Permanent", discovered: "2026-07-01 UTC" };
+  await saveCodeCandidate(candidate);
+  await initDb();
+  const { rows } = await getCodeRecords({ search: candidate.code });
+  assert.equal(rows[0].expires_at, "Permanent");
+});
+
+test("Calendar validation rejects impossible expiry dates before storage", async () => {
+  const { parseExpiryDate } = await import("./src/parser.js");
+  for (const date of ["2027-02-29", "31/04/2027", "2028-13-01", "February 30, 2028"]) {
+    assert.equal(parseExpiryDate(date), null, date);
+  }
+  assert.equal(parseExpiryDate("Expires: 2028-02-29"), "2028-02-29");
+  assert.equal(parseExpiryDate("29/02/2028"), "2028-02-29");
+  await initDb();
+  const { record } = await saveCodeCandidate({ game: "hsr", code: "KL893XYQZ", expires: "2027-02-29" });
+  assert.equal(record.expires_at, "");
+});
+
+test("Expired webhook never advertises a new redeem code", () => {
+  const code = { game: "hsr", code: "QWX93KL7V2", status: "expired" };
+  const embed = renderDiscordEmbed(code).embeds[0];
+  assert.match(embed.title, /expired/i);
+  assert.ok(!embed.fields.some(f => f.name === "Redeem Link"));
+  assert.match(renderDiscordEmbed({ ...code, status: "active" }).embeds[0].title, /New Redeem Code/);
+});
+
+test("Poll resumes after a database error during setup", async t => {
+  const { getDbClient } = await import("./src/db.js");
+  await initDb();
+  const db = getDbClient();
+  const sources = SOURCES.splice(0);
+  t.after(() => SOURCES.push(...sources));
+  await db.execute("CREATE TEMP TRIGGER fail_poll BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'setup failed'); END");
+  try {
+    await runPoll();
+  } finally {
+    await db.execute("DROP TRIGGER fail_poll");
+  }
+  const before = (await db.execute("SELECT COUNT(*) AS n FROM runs")).rows[0].n;
+  await runPoll();
+  assert.equal((await db.execute("SELECT COUNT(*) AS n FROM runs")).rows[0].n, before + 1);
+});
+
+test("Poll reports failed sources instead of claiming success", async t => {
+  const { getDbClient } = await import("./src/db.js");
+  await initDb();
+  const sources = SOURCES.splice(0, SOURCES.length, { ...SOURCES[0], id: "offline-test", enabled: true, game: "hsr" });
+  const config = loadConfig();
+  const games = config.games;
+  config.games = { hsr: { enabled: true } };
+  t.after(() => { SOURCES.splice(0, SOURCES.length, ...sources); config.games = games; });
+  t.mock.method(globalThis, "fetch", async () => new Response("offline", { status: 503 }));
+  await runPoll();
+  const { rows } = await getDbClient().execute("SELECT status FROM runs ORDER BY id DESC LIMIT 1");
+  assert.equal(rows[0].status, "error");
+});
+
+test("Poll timeout remains active while reading a slow response body", async t => {
+  const { createServer } = await import("node:http");
+  const { fetchWithBypass } = await import("./src/fetcher.js");
+  const local = createServer((req, res) => {
+    res.writeHead(200).flushHeaders();
+    const timer = setTimeout(() => res.end("late"), 1000);
+    res.on("close", () => clearTimeout(timer));
+  });
+  await new Promise(resolve => local.listen(0, "127.0.0.1", resolve));
+  t.after(() => { local.close(); local.closeAllConnections(); });
+  const response = await fetchWithBypass(`http://127.0.0.1:${local.address().port}`, { timeoutMs: 250 });
+  await assert.rejects(response.text(), { name: /TimeoutError|AbortError/ });
+});
+
+test("Queue respects fractional Discord cooldowns and classifies failures", async t => {
+  const responses = [
+    Response.json({ retry_after: 2.75, global: true }, { status: 429, headers: { "Retry-After": "2" } }),
+    new Response(null, { status: 503 }), new Response(null, { status: 404 }),
+    new Response(null, { status: 204 })
+  ];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  const send = () => sendDiscordWebhook("https://discord.invalid/test", "test");
+  const limited = await send();
+  assert.equal(limited.retryAfterMs, 2750);
+  assert.equal(limited.global, true);
+  assert.equal((await send()).retryable, true);
+  assert.equal((await send()).retryable, false);
+  assert.equal((await send()).ok, true);
+});
+
+const queueHook = { id: "fixture-hook", enabled: true, url: "https://discord.invalid/test", allGames: true };
+const queueCode = code => ({ game: "hsr", code, status: "active" });
+
+test("Queue persists once with candidate and rolls both back on failure", async () => {
+  const { getDbClient } = await import("./src/db.js");
+  await initDb();
+  const db = getDbClient();
+  const hooks = [queueHook, { ...queueHook, id: "none", allGames: false, games: [] }];
+  await saveCodeCandidate(queueCode("QJH82KMA"), hooks);
+  await saveCodeCandidate(queueCode("QJH82KMA"), hooks);
+  const rows = (await db.execute("SELECT * FROM delivery_queue WHERE code='QJH82KMA'")).rows;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].state, "pending");
+  assert.equal(rows[0].webhook_id, queueHook.id);
+  assert.ok(!JSON.stringify(rows).includes(queueHook.url));
+  await db.execute("CREATE TEMP TRIGGER stop_queue BEFORE INSERT ON delivery_queue BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END");
+  try {
+    await assert.rejects(saveCodeCandidate(queueCode("QJH82KMB"), hooks), /queue unavailable/);
+    assert.equal((await getCodeRecords({ search: "QJH82KMB" })).total, 0);
+  } finally {
+    await db.execute("DROP TRIGGER stop_queue");
+    await db.execute("DELETE FROM delivery_queue WHERE code='QJH82KMA'");
+  }
+});
+
+test("Queue survives restart, blocks the rate-limited hook and deduplicates success", async t => {
+  const { getDbClient, hasDelivered } = await import("./src/db.js");
+  const { drainQueue } = await import("./src/delivery.js");
+  await initDb();
+  const config = { webhooks: [queueHook] };
+  for (const code of ["QJH82KMC", "QJH82KMD"]) await saveCodeCandidate(queueCode(code), config.webhooks);
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => ++calls === 1
+    ? Response.json({ retry_after: 60 }, { status: 429 }) : Response.json({ id: String(calls) }));
+  await drainQueue(config);
+  assert.equal(calls, 1);
+  await initDb();
+  await drainQueue(config);
+  assert.equal(calls, 1);
+  const db = getDbClient();
+  await db.execute("DELETE FROM discord_cooldowns");
+  await db.execute("UPDATE delivery_queue SET due=0");
+  await Promise.all([drainQueue(config), drainQueue(config)]);
+  await drainQueue(config);
+  assert.equal(calls, 3);
+  assert.ok(await hasDelivered("hsr", "QJH82KMC", queueHook.id, "new_code"));
+  assert.equal((await db.execute("SELECT * FROM delivery_queue")).rows.length, 0);
+});
+
+test("Queue poll enqueues on discovery and retries without new candidates", async t => {
+  const { getDbClient, hasDelivered } = await import("./src/db.js");
+  await initDb();
+  const config = loadConfig();
+  const original = { webhooks: config.webhooks, games: config.games };
+  const sources = SOURCES.splice(0, SOURCES.length, { id: "queue-source", game: "hsr", enabled: true,
+    type: "hoyo-codes-json", name: "fixture", url: "https://source.invalid/" });
+  t.after(() => { SOURCES.splice(0, SOURCES.length, ...sources); Object.assign(config, original); });
+  config.webhooks = [queueHook];
+  config.games = { hsr: { enabled: true } };
+  let posts = 0;
+  t.mock.method(globalThis, "fetch", async (url, opts) => opts.method === "POST"
+    ? (++posts === 1 ? new Response(null, { status: 503 }) : Response.json({ id: "ok" }))
+    : Response.json({ codes: [{ code: "QJH82KME", status: "OK" }] }));
+  await runPoll();
+  const db = getDbClient();
+  const job = (await db.execute("SELECT * FROM delivery_queue WHERE code='QJH82KME'")).rows[0];
+  assert.equal(job?.state, "retry");
+  await db.execute("UPDATE delivery_queue SET due=0 WHERE code='QJH82KME'");
+  await runPoll();
+  assert.equal(posts, 2);
+  assert.ok(await hasDelivered("hsr", "QJH82KME", queueHook.id, "new_code"));
+});
+
+test("Queue dashboard lists exhausted retries without secrets", async t => {
+  const { getDbClient } = await import("./src/db.js");
+  const { drainQueue } = await import("./src/delivery.js");
+  const { server } = await import("./server.js");
+  await initDb();
+  const db = getDbClient();
+  const config = { webhooks: [queueHook] };
+  await saveCodeCandidate(queueCode("QJH82KMF"), config.webhooks);
+  const mock = t.mock.method(globalThis, "fetch", async () => new Response("secret-body", { status: 503 }));
+  for (let i = 0; i < 6; i++) {
+    const start = Date.now();
+    await db.execute("UPDATE delivery_queue SET due=0 WHERE code='QJH82KMF'");
+    await drainQueue(config);
+    if (i < 4) assert.ok((await db.execute("SELECT due FROM delivery_queue WHERE code='QJH82KMF'")).rows[0].due >= start + 5000 * 2 ** i);
+  }
+  assert.equal(mock.mock.callCount(), 5);
+  mock.mock.restore();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/public/deliveries`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.counts.failed, 1);
+    assert.equal(body.items[0].code, "QJH82KMF");
+    assert.doesNotMatch(JSON.stringify(body), /secret-body|discord.invalid|fixture-hook/);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await db.execute("DELETE FROM delivery_queue WHERE code='QJH82KMF'");
+  }
+});
+
+test("Queue recovers a stale lease and retries crosspost without another webhook", async t => {
+  const { getDbClient } = await import("./src/db.js");
+  const { drainQueue } = await import("./src/delivery.js");
+  await initDb();
+  const db = getDbClient();
+  const config = { webhooks: [{ ...queueHook, autoPublish: true, channelId: "123456789012345678" }], discordBotToken: "fixture" };
+  await saveCodeCandidate(queueCode("QJH82KMG"), config.webhooks);
+  await db.execute("UPDATE delivery_queue SET state='sending', due=1 WHERE code='QJH82KMG'");
+  let sends = 0, publishes = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url.endsWith("/crosspost")) return new Response(null, { status: ++publishes === 1 ? 503 : 204 });
+    sends++;
+    return Response.json({ id: "987654321" });
+  });
+  await drainQueue(config);
+  await drainQueue(config);
+  await db.execute("UPDATE delivery_queue SET due=0 WHERE code='QJH82KMG'");
+  await drainQueue(config);
+  assert.deepEqual([sends, publishes], [1, 2]);
+  assert.equal((await db.execute("SELECT * FROM delivery_queue WHERE code='QJH82KMG'")).rows.length, 0);
+});
+
+test("Queue stores receipt and crosspost handoff atomically", async t => {
+  const { getDbClient, hasDelivered } = await import("./src/db.js");
+  const { drainQueue } = await import("./src/delivery.js");
+  await initDb();
+  const db = getDbClient();
+  const config = { webhooks: [{ ...queueHook, autoPublish: true, channelId: "123456789012345678" }], discordBotToken: "fixture" };
+  await saveCodeCandidate(queueCode("QJH82KMH"), config.webhooks);
+  t.mock.method(globalThis, "fetch", async () => Response.json({ id: "123" }));
+  await db.execute("CREATE TEMP TRIGGER fail_handoff BEFORE UPDATE OF message_id ON delivery_queue BEGIN SELECT RAISE(ABORT, 'handoff failed'); END");
+  try {
+    await assert.rejects(drainQueue(config), /handoff failed/);
+    assert.equal(await hasDelivered("hsr", "QJH82KMH", queueHook.id, "new_code"), false);
+  } finally {
+    await db.execute("DROP TRIGGER fail_handoff");
+    await db.execute("DELETE FROM delivery_queue WHERE code='QJH82KMH'");
+  }
+});
+
+test("Queue global cooldown applies to other hooks and later jobs", async t => {
+  const { getDbClient } = await import("./src/db.js");
+  const { drainQueue } = await import("./src/delivery.js");
+  await initDb();
+  const db = getDbClient();
+  const config = { webhooks: [queueHook, { ...queueHook, id: "other" }] };
+  const mock = t.mock.method(globalThis, "fetch", async () => Response.json({ global: true, retry_after: 30 }, { status: 429 }));
+  try {
+    await saveCodeCandidate(queueCode("QJH82KML"), config.webhooks);
+    await drainQueue(config);
+    await saveCodeCandidate(queueCode("QJH82KMM"), config.webhooks);
+    await drainQueue(config);
+    assert.equal(mock.mock.callCount(), 1);
+  } finally {
+    await db.execute("DELETE FROM discord_cooldowns WHERE scope='*'");
+    await db.execute("DELETE FROM delivery_queue WHERE code IN ('QJH82KML','QJH82KMM')");
+  }
+});
+
+test("Performance: static responses honor compression preferences and validators", async () => {
+  const { server } = await import("./server.js");
+  const { get } = await import("node:http");
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const request = headers => new Promise((resolve, reject) => {
+    get(`http://127.0.0.1:${server.address().port}/app.js`, { headers }, res => {
+      res.resume();
+      res.on("end", () => resolve(res));
+    }).on("error", reject);
+  });
+  try {
+    const gzip = await request({ "Accept-Encoding": "br;q=0, gzip" });
+    assert.equal(gzip.headers["content-encoding"], "gzip");
+    assert.ok(gzip.headers.etag);
+    const cached = await request({ "Accept-Encoding": "gzip", "If-None-Match": gzip.headers.etag });
+    assert.equal(cached.statusCode, 304);
+    const plain = await request({ "Accept-Encoding": "identity" });
+    assert.equal(plain.headers["content-encoding"], undefined);
+    assert.equal(plain.headers.vary, "Accept-Encoding");
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test("Performance: SQLite orders the feed without temporary sorting", async () => {
+  await initDb();
+  const { getDbClient } = await import("./src/db.js");
+  for (const filter of ["", "WHERE game='hsr'"]) {
+    const { rows } = await getDbClient().execute(`EXPLAIN QUERY PLAN SELECT * FROM codes ${filter}
+      ORDER BY CASE WHEN status='active' THEN 1 WHEN status='unconfirmed' THEN 2 ELSE 3 END, last_seen_at DESC LIMIT 200`);
+    assert.doesNotMatch(rows.map(r => r.detail).join(" "), /TEMP B-TREE/);
+  }
+});
+
+test("Performance: batch rolls back all candidates and jobs on write failure", async () => {
+  await initDb();
+  const { getDbClient, saveCodeBatch } = await import("./src/db.js");
+  const db = getDbClient();
+  const candidates = ["BZK931XA", "BZK931XB"].map(queueCode);
+  await db.execute(`CREATE TEMP TRIGGER fail_batch BEFORE INSERT ON codes WHEN NEW.code='BZK931XB'
+    BEGIN SELECT RAISE(ABORT, 'batch error'); END`);
+  try {
+    await assert.rejects(saveCodeBatch(candidates, [queueHook]), /batch error/);
+    assert.equal((await getCodeRecords({ search: "BZK931" })).total, 0);
+    assert.equal((await db.execute("SELECT * FROM delivery_queue WHERE code='BZK931XA'")).rows.length, 0);
+  } finally { await db.execute("DROP TRIGGER fail_batch"); }
+  const [saved] = await saveCodeBatch([
+    { ...candidates[0], sources: ["first"], rewards: "100 Jade", expires: "Permanent" },
+    { ...candidates[0], sources: ["second"], rewards: "" }
+  ]);
+  assert.equal(saved.eventType, "new_code");
+  assert.equal(saved.record.verified_count, 2);
+  assert.equal(saved.record.expires_at, "Permanent");
+  assert.equal(saved.record.rewards, "100 Jade");
+});
+
+test("Performance: cache evicts old keys and expires idle entries", async t => {
+  const { apiCache, getCachedApi, setCachedApi } = await import("./server.js");
+  t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+  apiCache.clear();
+  try {
+    for (let i = 0; i < 200; i++) setCachedApi(String(i), { i });
+    assert.ok(apiCache.size <= 64);
+    assert.equal(getCachedApi("0"), null);
+    assert.equal(getCachedApi("199").i, 199);
+    t.mock.timers.tick(10001);
+    setCachedApi("new", { i: 200 });
+    assert.equal(apiCache.size, 1);
+  } finally { apiCache.clear(); }
+});
+
+test("Performance: retention keeps recent errors, open runs and delivery receipts", async () => {
+  const { pruneHistory, getDbClient, recordDelivery, hasDelivered } = await import("./src/db.js");
+  await initDb();
+  const db = getDbClient();
+  const at = days => new Date(Date.now() - days * 86400000).toISOString();
+  for (const [level, age] of [["INFO", 15], ["INFO", 1], ["ERROR", 20], ["WARN", 31]]) {
+    await db.execute({ sql: "INSERT INTO system_logs(timestamp, level, category, message) VALUES (?,?,'retention-test','fixture')", args: [at(age), level] });
+  }
+  for (const status of ["success", "running"]) {
+    await db.execute({ sql: "INSERT INTO runs(job_name,started_at,finished_at,status) VALUES ('retention-test',?,?,?)", args: [at(32), status === "running" ? "" : at(31), status] });
+  }
+  await recordDelivery("hsr", "QA7J8RK9", "local", "new_code", "ok");
+  await pruneHistory();
+  const logs = await db.execute("SELECT level FROM system_logs WHERE category='retention-test' ORDER BY id");
+  assert.deepEqual(logs.rows.map(r => r.level), ["INFO", "ERROR"]);
+  const runs = await db.execute("SELECT status FROM runs WHERE job_name='retention-test'");
+  assert.deepEqual(runs.rows.map(r => r.status), ["running"]);
+  assert.ok(await hasDelivered("hsr", "QA7J8RK9", "local", "new_code"));
+});
+
+test("Performance: poll overlaps games but limits parallelism and serializes each host", async t => {
+  await initDb();
+  const config = loadConfig();
+  const games = config.games;
+  config.games = { zzz: { enabled: false } };
+  const fixtures = ["hsr", "genshin", "wuwa", "hsr", "nte", "endfield", "zzz"].map((game, i) => ({
+    id: `perf-${i}`, type: "hoyo-codes-json", game, enabled: true, url: `https://fixture${i % 5}.invalid/${game}`
+  }));
+  const old = SOURCES.splice(0, SOURCES.length, ...fixtures);
+  t.after(() => { SOURCES.splice(0, SOURCES.length, ...old); config.games = games; });
+  const active = new Map();
+  let calls = 0, peak = 0, overlap = false, collision = false;
+  t.mock.method(globalThis, "fetch", async url => {
+    const { host, pathname } = new URL(url);
+    calls++;
+    if (active.has(host)) collision = true;
+    active.set(host, pathname);
+    peak = Math.max(peak, active.size);
+    if (new Set(active.values()).size > 1) overlap = true;
+    await new Promise(resolve => setTimeout(resolve, 160));
+    active.delete(host);
+    return Response.json({ codes: [] });
+  });
+  await runPoll();
+  assert.equal(calls, 6);
+  assert.ok(overlap);
+  assert.ok(peak <= 4);
+  assert.equal(collision, false);
+});
+
+test("Performance: cancelled polling stops queued sources without starting network requests", async t => {
+  await initDb();
+  const old = SOURCES.splice(0, SOURCES.length, { id: "deadline", enabled: true, game: "hsr", url: "https://deadline.invalid/", type: "hoyo-codes-json" });
+  t.after(() => SOURCES.splice(0, SOURCES.length, ...old));
+  const network = t.mock.method(globalThis, "fetch", async () => Response.json({ codes: [] }));
+  await runPoll(AbortSignal.abort());
+  assert.equal(network.mock.callCount(), 0);
+  const { getDbClient } = await import("./src/db.js");
+  const last = await getDbClient().execute("SELECT status FROM runs ORDER BY id DESC LIMIT 1");
+  assert.equal(last.rows[0].status, "error");
+});
+
+test("Performance: a later source cannot revive an already expired candidate", async () => {
+  const { saveCodeBatch } = await import("./src/db.js");
+  await initDb();
+  const candidate = queueCode("BZK931XC");
+  const [saved] = await saveCodeBatch([
+    { ...candidate, sources: ["one"], expires: "2020-01-01" },
+    { ...candidate, sources: ["two"], expires: "2099-01-01" }
+  ]);
+  assert.equal(saved.record.status, "expired");
+  assert.equal(saved.eventType, null);
+});
+
+test("Integration: poll through HTTP reaches SQLite, dashboard and Discord transport", async t => {
+  const api = await localApi(t);
+  const localFetch = globalThis.fetch;
+  const config = loadConfig();
+  const original = { games: config.games, webhooks: config.webhooks };
+  const old = SOURCES.splice(0, SOURCES.length, { id: "integration", enabled: true, game: "hsr",
+    type: "hoyo-codes-json", url: "https://fixture.invalid/hsr" });
+  t.after(() => { SOURCES.splice(0, SOURCES.length, ...old); Object.assign(config, original); });
+  config.games = { hsr: { enabled: true } };
+  config.webhooks = [queueHook];
+  const posts = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    const host = new URL(url).hostname;
+    if (host === "127.0.0.1") return localFetch(url, opts);
+    if (host === "fixture.invalid") return Response.json({ codes: [{ code: "RT7KQ412Z", status: "OK" }] });
+    assert.equal(host, "discord.invalid");
+    posts.push(JSON.parse(opts.body));
+    return Response.json({ id: "fixture-receipt" });
+  });
+  const feed = () => api("/api/public/codes?search=RT7KQ412Z").then(r => r.json());
+  assert.equal((await feed()).pagination.total, 0);
+  for (let cycle = 0; cycle < 2; cycle++) {
+    assert.equal((await api("/api/run-now", { method: "POST" })).status, 200);
+    const deadline = Date.now() + 5000;
+    let state;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 30));
+      state = await (await api("/api/run-status")).json();
+    } while (state.isPolling && Date.now() < deadline);
+    assert.equal(state.progress.phase, "done");
+  }
+  assert.equal((await feed()).data[0].code, "RT7KQ412Z");
+  assert.equal(posts.length, 1);
+  assert.match(JSON.stringify(posts[0]), /RT7KQ412Z/);
+});
+
+async function localApi(t) {
+  const { server } = await import("./server.js");
+  await initDb();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
+}
+
+test("Integration: routes preserve manual code, feed, status and export contracts", async t => {
+  const api = await localApi(t);
+  const code = "RX83WQ94AP";
+  const feed = () => api(`/api/public/codes?search=${code}`).then(r => r.json());
+  const post = (path, status) => api(path, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ game: "hsr", code, status }) });
+  assert.equal((await feed()).pagination.total, 0);
+  assert.equal((await post("/api/manual-code", "active")).status, 200);
+  assert.equal((await feed()).data[0].status, "active");
+  const exported = await api("/api/public/codes/export?game=hsr&status=active");
+  assert.ok((await exported.text()).split("\n").includes(code));
+  assert.equal((await post("/api/code-status", "expired")).status, 200);
+  assert.equal((await feed()).data[0].status, "expired");
+  assert.equal((await api("/api/nonexistent")).status, 404);
+});
+
+test("Integration: performance snapshot tracks real requests and poll duration", async t => {
+  const api = await localApi(t);
+  const old = SOURCES.splice(0);
+  t.after(() => SOURCES.push(...old));
+  await runPoll();
+  await api("/api/version");
+  const response = await api("/api/public/metrics");
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.ok(data.requests > 0 && data.rssBytes > 0 && data.averageMs >= 0);
+  assert.ok(data.lastPollMs > 0);
+  assert.equal(data.polling, false);
+  assert.equal(data.lastPollPhase, "done");
+  assert.doesNotMatch(JSON.stringify(data), /token|webhook|https?:/i);
+});
+
+test("Integration: dashboard serves its ES modules and monitoring panel", async t => {
+  const api = await localApi(t);
+  const html = await (await api("/")).text();
+  assert.match(html, /type="module" src="app\.js/);
+  assert.match(html, /id="runtimeMetrics"/);
+  const entry = await (await api("/app.js")).text();
+  const modules = [...entry.matchAll(/from "\.\/(\w+\.js)"/g)].map(m => m[1]);
+  assert.ok(modules.length >= 4);
+  for (const file of modules) {
+    const response = await api(`/${file}`);
+    assert.match(response.headers.get("content-type"), /javascript/);
+    assert.match(await response.text(), /export /);
+  }
+});
+
+test("Integration: test-mode configuration never writes the live config file", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const cwd = fs.mkdtempSync(join(tmpdir(), "relay-config-"));
+  try {
+    const state = new URL("./src/state.js", import.meta.url).href;
+    execFileSync(process.execPath, ["--input-type=module", "-e", `
+      import { loadConfig, saveConfig } from ${JSON.stringify(state)};
+      saveConfig({ ...loadConfig(), pollSeconds: 123 });
+      if (loadConfig().pollSeconds !== 123) throw Error("Missing test configuration");
+    `], { cwd, env: { ...process.env, TEST_DB_PATH: "data/test.sqlite", DISCORD_WEBHOOK_URL: "" } });
+    assert.equal(fs.existsSync(join(cwd, "data/config.json")), false);
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test("Silver Palace: registry, default config, sources and Discord routing", async t => {
+  const api = await localApi(t);
+  const { data } = await (await api("/api/public/games")).json();
+  assert.equal(data.silverpalace?.name, "Silver Palace");
+  assert.equal(loadConfig().games.silverpalace.enabled, true);
+  const sources = SOURCES.filter(s => s.game === "silverpalace" && s.enabled);
+  assert.deepEqual(sources.map(s => new URL(s.url).hostname).sort(), ["beebom.com", "www.eurogamer.net", "www.pocketgamer.com"]);
+  const record = { game: "silverpalace", code: "SP777", status: "active" };
+  assert.equal((await api("/api/manual-code", { method: "POST", body: JSON.stringify(record) })).status, 200);
+  const feed = await (await api("/api/public/codes?game=silverpalace")).json();
+  assert.ok(feed.data.some(c => c.code === record.code));
+  const embed = renderDiscordEmbed(record).embeds[0];
+  assert.match(embed.title, /Silver Palace/);
+  assert.ok(embed.fields.some(f => f.value.includes("Redemption Code")));
+  assert.equal(allowsGame({ allGames: false, games: ["silverpalace"] }, record.game), true);
+  assert.equal(allowsGame({ allGames: false, games: ["zzz"] }, record.game), false);
+});
+
+test("Silver Palace: merge verified lists without copy buttons or guide text", async () => {
+  const { saveCodeBatch } = await import("./src/db.js");
+  await initDb();
+  const pages = [
+    `<h2>All New Silver Palace Codes</h2><ul><li><strong>SP888</strong>: 20k Ounces <button data-copy-text="SP888">Copy</button></li></ul>
+     <h2>How to redeem Silver Palace codes</h2><ol><li><b>Settings</b> - Account</li></ol>`,
+    `<h2>Valid Codes &amp; Rewards</h2><ul><li><strong>SP888</strong> - 20k Ounces</li></ul>`,
+    `<h2>Active Silver Palace codes</h2><ul><li><strong>SP888</strong> - 20k Ounces</li></ul>`
+  ];
+  const candidates = SOURCES.filter(s => s.game === "silverpalace").flatMap((source, i) =>
+    parseHtmlCheerio(source.game, pages[i], source.url));
+  assert.equal(candidates.length, 3);
+  assert.ok(candidates.every(c => c.code === "SP888" && c.rewards === "20k Ounces"));
+  const saved = await saveCodeBatch(candidates);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].record.verified_count, 3);
+  assert.equal(saved[0].record.status, "active");
+});
+
+test("Silver Palace: dashboard offers game filters, manual entry, broadcast and webhook choice", async t => {
+  const api = await localApi(t);
+  const page = await (await api("/")).text();
+  assert.equal((page.match(/option value="silverpalace"/g) || []).length, 2);
+  assert.match(page, /data-game="silverpalace"/);
+  assert.match(await (await api("/webhooks.js")).text(), /hook-game-silverpalace/);
+  assert.match(await (await api("/codes.js")).text(), /card-silverpalace/);
+  const icon = await api("/assets/icons/silverpalace.svg");
+  assert.equal(icon.headers.get("content-type"), "image/svg+xml");
+});
+
+// Only remove the database created by this test process. Let node:test set the exit code.
 test.after(async () => {
+  const { getDbClient } = await import("./src/db.js");
+  getDbClient().close();
   try {
-    const { getDbClient } = await import("./src/db.js");
-    const db = getDbClient();
-    await db.execute("DELETE FROM codes WHERE code LIKE '%TEST%' OR code LIKE 'SEARCHTEST%' OR code LIKE 'CORRUPT_%' OR code LIKE 'TIMESTAMPTEST%' OR code LIKE 'HSRTEST%' OR code LIKE 'BATCHTEST%' OR code LIKE 'AUTOEXP%' OR code LIKE 'EXPIRE_DELETE_%' OR code LIKE 'NULLSAFE_%'");
-  } catch {}
-  setTimeout(() => process.exit(0), 500);
+    fs.rmSync(testDir, { recursive: true, force: true });
+  } catch (err) {
+    // Windows libSQL can hold files until process exit. Leave only the private temp directory.
+    if (process.platform !== "win32" || !["EBUSY", "EPERM"].includes(err.code)) throw err;
+  }
 });
-
-process.on("exit", () => {
-  try {
-    if (process.env.TEST_DB_PATH && fs.existsSync(process.env.TEST_DB_PATH)) {
-      fs.unlinkSync(process.env.TEST_DB_PATH);
-    }
-  } catch {}
-});
-
-
-
-
-
-
-

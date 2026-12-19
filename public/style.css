@@ -717,6 +717,9 @@ body.sidebar-collapsed .main-wrapper { margin-left: var(--sidebar-collapsed-w); 
 .game-badge-wuwa     { border-color: rgba(45,212,191,0.25); }
 .game-badge-endfield { border-color: rgba(248,113,113,0.25); }
 .game-badge-nte      { border-color: rgba(192,132,252,0.25); }
+.game-badge-silverpalace, .game-matrix-card.card-silverpalace:hover,
+.pill-silverpalace:hover, .pill-silverpalace.active { color: #cde7ff; border-color: #87a6c5; }
+.pill-silverpalace.active { background: rgba(135,166,197,.18); }
 .game-badge-zzz      { border-color: rgba(250,204,21,0.32); }
 
 .game-icon-img {
@@ -730,7 +733,7 @@ body.sidebar-collapsed .main-wrapper { margin-left: var(--sidebar-collapsed-w); 
 /* ═══════════════════════ GAME MATRIX CARDS (DASHBOARD) ═══════════════════════ */
 .game-matrix-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(162px, 1fr));
   gap: 14px;
   margin-bottom: 20px;
 }

@@ -7,7 +7,8 @@
     "wuwa": { "enabled": true },
     "endfield": { "enabled": true },
     "nte": { "enabled": true },
-    "zzz": { "enabled": true }
+    "zzz": { "enabled": true },
+    "silverpalace": { "enabled": true }
   },
   "webhooks": [
     {
@@ -20,7 +21,7 @@
       "channelId": "",
       "enabled": true,
       "allGames": true,
-      "games": ["hsr", "genshin", "wuwa", "endfield", "nte", "zzz"],
+      "games": ["hsr", "genshin", "wuwa", "endfield", "nte", "zzz", "silverpalace"],
       "rolesToTag": [],
       "usersToTag": [],
       "customMessage": ""

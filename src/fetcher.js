@@ -37,7 +37,12 @@ function getStealthHeaders(targetUrl) {
 
 let camofoxOfflineUntil = 0;
 
-async function fetchViaCamofox(targetUrl, camofoxUrl) {
+function deadline(ms, signal) {
+  const timeout = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function fetchViaCamofox(targetUrl, camofoxUrl, signal) {
   // If Camofox marked offline due to recent connection error/timeout, skip immediately
   if (Date.now() < camofoxOfflineUntil) {
     throw new Error("Camofox is currently offline/unreachable (circuit breaker)");
@@ -46,16 +51,12 @@ async function fetchViaCamofox(targetUrl, camofoxUrl) {
   const endpoint = camofoxUrl.endsWith("/") ? `${camofoxUrl}snapshot` : `${camofoxUrl}/snapshot`;
   const urlWithQuery = `${endpoint}?url=${encodeURIComponent(targetUrl)}`;
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2000); // 2s fast timeout for Camofox
-
   try {
     const res = await fetch(urlWithQuery, {
       method: "GET",
-      signal: controller.signal,
+      signal: deadline(2000, signal),
       headers: { "Accept": "application/json, text/html, */*" }
     });
-    clearTimeout(timeout);
 
     if (!res.ok) {
       const errText = await res.text();
@@ -80,7 +81,7 @@ async function fetchViaCamofox(targetUrl, camofoxUrl) {
       viaCamofox: true
     };
   } catch (err) {
-    clearTimeout(timeout);
+    signal?.throwIfAborted();
     // Mark Camofox offline for 2 minutes on connection error or timeout
     camofoxOfflineUntil = Date.now() + 2 * 60 * 1000;
     throw err;
@@ -104,9 +105,7 @@ export async function fetchWithBypass(url, options = {}) {
         await new Promise(r => setTimeout(r, jitter * attempt));
       }
 
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), timeoutMs);
-
+      options.signal?.throwIfAborted();
       const headers = {
         ...getStealthHeaders(url),
         ...(options.headers || {})
@@ -114,10 +113,9 @@ export async function fetchWithBypass(url, options = {}) {
 
       const res = await fetch(url, {
         ...options,
-        signal: controller.signal,
+        signal: deadline(timeoutMs, options.signal),
         headers
       });
-      clearTimeout(timeout);
 
       lastRes = res;
 
@@ -129,24 +127,26 @@ export async function fetchWithBypass(url, options = {}) {
       // If blocked by anti-bot (HTTP 403 or 429), try Camofox sidecar fallback if configured
       if ((res.status === 403 || res.status === 429) && camofoxUrl) {
         try {
-          const camofoxRes = await fetchViaCamofox(url, camofoxUrl);
+          const camofoxRes = await fetchViaCamofox(url, camofoxUrl, options.signal);
           return camofoxRes;
         } catch (camofoxErr) {
           // If Camofox fallback fails, keep last native error response
         }
       }
     } catch (err) {
+      options.signal?.throwIfAborted();
       lastError = err;
-      if (err.name === "AbortError") {
+      if (err.name === "AbortError" || err.name === "TimeoutError") {
         lastError = new Error(`Request timed out after ${timeoutMs}ms`);
       }
     }
   }
 
+  options.signal?.throwIfAborted();
   // Tier 2 Fallback: If native fetch failed or timed out and Camofox is available, try Camofox as last resort
   if (camofoxUrl && Date.now() >= camofoxOfflineUntil) {
     try {
-      return await fetchViaCamofox(url, camofoxUrl);
+      return await fetchViaCamofox(url, camofoxUrl, options.signal);
     } catch {}
   }
 

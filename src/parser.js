@@ -274,27 +274,27 @@ export function extractWikitextTemplates(wikitext, templateName) {
 // Helper: Parse and normalize raw expiration date strings into YYYY-MM-DD format
 export function parseExpiryDate(str) {
   if (!str || typeof str !== "string") return null;
-  const clean = str.trim().replace(/\(.*?\)|\b(UTC|PT|ET|GMT|JST)\b/gi, "").trim();
+  const clean = str.trim().replace(/^expires?\s*:\s*/i, "")
+    .replace(/\(.*?\)|\b(UTC|PT|ET|GMT|JST)\b/gi, "").trim();
   if (!clean || /indef|valid|version|patch|exp/i.test(clean)) return null;
 
-  // Pattern 1: YYYY-MM-DD or YYYY/MM/DD
-  const isoMatch = clean.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
-  if (isoMatch) {
-    const [_, y, m, d] = isoMatch;
-    return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
-  }
-
-  // Pattern 2: DD-MM-YYYY or DD/MM/YYYY
-  const dmyMatch = clean.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
-  if (dmyMatch) {
-    const [_, d, m, y] = dmyMatch;
-    return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  const iso = clean.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  const dmy = clean.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
+  if (iso || dmy) {
+    const [y, m, d] = iso ? iso.slice(1) : dmy.slice(1).reverse();
+    const date = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+    const parsed = new Date(date);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(date) ? date : null;
   }
 
   // Pattern 3: Natural dates (e.g., "May 15, 2024", "15 May 2024", "2024 May 15")
   const parsedMs = Date.parse(clean);
   if (!isNaN(parsedMs)) {
     const dateObj = new Date(parsedMs);
+    // Date.parse silently rolls February 30 into March.
+    const day = clean.match(/\b(\d{1,2})\s+[a-z]+\b/i)?.[1]
+      ?? clean.match(/\b[a-z]+\s+(\d{1,2})\b/i)?.[1];
+    if (day && Number(day) !== dateObj.getDate()) return null;
     const yr = dateObj.getFullYear();
     if (yr >= 2020 && yr <= 2100) {
       const mStr = String(dateObj.getMonth() + 1).padStart(2, "0");
@@ -538,6 +538,7 @@ export function parseHtmlCheerio(game, html, sourceUrl) {
 
   const $ = cheerio.load(html);
 
+  $("li button[data-copy-text]").remove();
   // Remove boilerplates & non-content areas
   $("script, style, nav, header, footer, aside, .sidebar, .widget, .comments, #comments, .nav, .footer, .ad-container, .advertisement, .toc, #toc, .breadcrumb, .related-posts, .share-buttons").remove();
 

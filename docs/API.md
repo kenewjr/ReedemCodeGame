@@ -1,4 +1,4 @@
-# RedeemRelay REST API Documentation (v3.3.0)
+# RedeemRelay REST API Documentation (v4.1.0)
 
 ## 1. Public Read-Only & Manual Code APIs (Rate Limited: 60 req/min per IP)
 
@@ -7,8 +7,15 @@ Returns current app version from `package.json`.
 
 **Response:**
 ```json
-{ "ok": true, "version": "3.3.0" }
+{ "ok": true, "version": "4.1.0" }
 ```
+
+### `GET /api/public/metrics`
+
+Read-only, rate limited, not cached. `requests` counts completed HTTP responses since process start, including static assets. `errors5xx` counts completed server errors. `averageMs` is the cumulative mean until response finish, not browser latency. `rssBytes` measures resident process memory. `uptimeSeconds` resets on restart. `polling` is live; `lastPollPhase` and `lastPollMs` describe the last completed poll (`idle` and `null` before the first). No credentials or request bodies are included.
+
+### `GET /api/public/deliveries`
+Returns `counts` (pending, sending, retry, failed) and `items` (up to 50 newest retry/failed jobs). `due` is Unix milliseconds for retry eligibility, not a delivery guarantee. Webhook URLs, IDs, tokens and Discord response bodies are omitted. Returns 503 if unavailable. See **Logs → Discord · Delivery Queue**. This is read-only; Refresh does not resend.
 
 ---
 
@@ -43,7 +50,7 @@ Code list with pagination and filters.
 **Query Parameters:**
 | Param | Values | Default |
 |-------|--------|---------|
-| `game` | `hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz` | all |
+| `game` | `hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz`, `silverpalace` | all |
 | `status` | `active`, `expired`, `unconfirmed` | all |
 | `code_type` | `redeem`, `anniversary`, `livestream`, `patch` | all |
 | `limit` | 1–1000 | 200 |
@@ -105,7 +112,7 @@ Breakdown count per game and status.
 ---
 
 ### `GET /api/public/sources`
-Health status of all 30 scraper sources.
+Health status of all 46 scraper sources.
 
 ---
 
@@ -190,7 +197,7 @@ Bulk delete all expired codes for a specified game or all games.
 **Query Parameters:**
 | Param | Values | Default |
 |-------|--------|---------|
-| `game` | `all`, `hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz` | `all` |
+| `game` | `all`, `hsr`, `genshin`, `wuwa`, `endfield`, `nte`, `zzz`, `silverpalace` | `all` |
 
 **Response:**
 ```json

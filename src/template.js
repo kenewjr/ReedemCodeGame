@@ -102,7 +102,8 @@ export function renderDiscordEmbed(data, tags = "") {
     wuwa: 0x10b981,
     endfield: 0xf59e0b,
     nte: 0xec4899,
-    zzz: 0xfacc15
+    zzz: 0xfacc15,
+    silverpalace: 0xb8d5ed
   };
 
   let fullRedeemUrl = "";
@@ -124,12 +125,15 @@ export function renderDiscordEmbed(data, tags = "") {
   ];
 
   // Note: Only include Redeem Link if game has web redemption!
-  if (meta.hasWebRedemption && fullRedeemUrl) {
+  const expired = data.status === "expired";
+  if (!expired && meta.hasWebRedemption && fullRedeemUrl) {
     fields.push({ name: "Redeem Link", value: `[Click Here](${fullRedeemUrl})`, inline: true });
   }
 
+  if (!expired && meta.redeemInstructions) fields.push({ name: "Redeem in game", value: meta.redeemInstructions });
+
   const embed = {
-    title: `🎮 [${meta.name}] New Redeem Code!`,
+    title: `🎮 [${meta.name}] ${expired ? "Redeem Code Expired" : "New Redeem Code!"}`,
     color: colorMap[data.game] || 0x3b82f6,
     fields,
     footer: {
@@ -150,4 +154,3 @@ export function formatTags(rolesToTag = [], usersToTag = []) {
   const userTags = (usersToTag || []).map(id => `<@${id.trim()}>`).filter(Boolean).join(" ");
   return `${roleTags} ${userTags}`.trim();
 }
-

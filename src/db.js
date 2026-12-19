@@ -1,7 +1,7 @@
 import { createClient } from "@libsql/client";
 import fs from "node:fs";
 import path from "node:path";
-import { parseExpiryDate, cleanCodeString, isValidCode, cleanRewards, isInstructionalReward, NON_CODES, formatServer, formatExpiry } from "./parser.js";
+import { parseExpiryDate, cleanCodeString, isValidCode, cleanRewards, isInstructionalReward, formatServer, formatExpiry } from "./parser.js";
 import { SOURCES } from "./sources.js";
 
 const DATA_DIR = path.resolve("data");
@@ -15,6 +15,7 @@ function getDbPath() {
   return `file:${path.join(DATA_DIR, "redeem.sqlite")}`;
 }
 
+const FEED_ORDER = "CASE WHEN status = 'active' THEN 1 WHEN status = 'unconfirmed' THEN 2 ELSE 3 END, last_seen_at DESC";
 let client = null;
 
 export function getDbClient() {
@@ -26,6 +27,7 @@ export function getDbClient() {
 
 export async function initDb() {
   if (process.env.TEST_DB_PATH) {
+    client?.close();
     client = createClient({ url: getDbPath() });
   } else if (!client) {
     client = createClient({ url: getDbPath() });
@@ -80,6 +82,17 @@ export async function initDb() {
   `);
 
   await db.execute(`
+    CREATE TABLE IF NOT EXISTS delivery_queue (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      game TEXT NOT NULL, code TEXT NOT NULL, webhook_id TEXT NOT NULL, event_type TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+      due INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', message_id TEXT NOT NULL DEFAULT '',
+      UNIQUE(game, code, webhook_id, event_type)
+    )`);
+  await db.execute(`CREATE INDEX IF NOT EXISTS idx_queue_due ON delivery_queue(state, due)`);
+  await db.execute(`CREATE TABLE IF NOT EXISTS discord_cooldowns (scope TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)`);
+
+  await db.execute(`
     CREATE TABLE IF NOT EXISTS source_health (
       id TEXT PRIMARY KEY,
       game TEXT NOT NULL,
@@ -121,50 +134,8 @@ export async function initDb() {
     );
   `);
 
-  // Cleanup test artifacts, junk guide words, and corrupted codes from production DB if present
+  // Startup must not purge accepted codes or delivery history by pattern.
   if (!process.env.TEST_DB_PATH) {
-    await db.execute(`
-      DELETE FROM codes 
-      WHERE code LIKE 'HSRTEST_%' 
-         OR code LIKE 'TESTCODE_%' 
-         OR code LIKE 'PAG_%' 
-         OR code LIKE 'EXP_%'
-         OR code LIKE '% %'
-         OR code GLOB 'X[0-9]*' 
-         OR code GLOB '[0-9]*X' 
-         OR code GLOB 'X[0-9]*[A-Z]*' 
-         OR code GLOB '[0-9][0-9][0-9]*[A-Z]*'
-         OR LENGTH(code) < 4
-         OR LENGTH(code) > 30
-         OR rewards LIKE '%Click on%'
-         OR rewards LIKE '%Open the%'
-         OR rewards LIKE '%Go into%'
-         OR rewards LIKE '%Run on your%'
-         OR rewards LIKE '%If you%re travelling%'
-         OR rewards LIKE '%Walkthrough%'
-         OR rewards LIKE '%Rerun Banner%'
-         OR rewards LIKE '%Available Platforms%'
-         OR rewards LIKE '%System Requirements%'
-    `);
-
-    // Purge any codes matching NON_CODES or failing isValidCode/isInstructionalReward
-    try {
-      const allDbCodes = await db.execute("SELECT game, code, rewards FROM codes");
-      for (const row of allDbCodes.rows) {
-        const c = String(row.code).trim().toUpperCase();
-        if (!isValidCode(c) || isInstructionalReward(String(row.rewards || ""))) {
-          await db.execute({
-            sql: "DELETE FROM codes WHERE game = ? AND code = ?",
-            args: [String(row.game), String(row.code)]
-          });
-          await db.execute({
-            sql: "DELETE FROM deliveries WHERE game = ? AND code = ?",
-            args: [String(row.game), String(row.code)]
-          });
-        }
-      }
-    } catch {}
-
     await db.execute(`
       DELETE FROM source_health 
       WHERE id LIKE 'failing-source-test%'
@@ -281,15 +252,17 @@ export async function initDb() {
 
   // Create performance indexes
   try {
+    await db.execute(`CREATE INDEX IF NOT EXISTS idx_codes_feed ON codes(${FEED_ORDER})`);
+    await db.execute(`CREATE INDEX IF NOT EXISTS idx_codes_game_feed ON codes(game, ${FEED_ORDER})`);
     await db.execute(`CREATE INDEX IF NOT EXISTS idx_codes_game_status ON codes(game, status)`);
     await db.execute(`CREATE INDEX IF NOT EXISTS idx_codes_first_seen ON codes(first_seen_at DESC)`);
     await db.execute(`CREATE INDEX IF NOT EXISTS idx_system_logs_ts ON system_logs(timestamp DESC, level)`);
     await db.execute(`CREATE INDEX IF NOT EXISTS idx_deliveries_sent ON deliveries(sent_at DESC)`);
 
     // Migration & Cleanup for misplaced discovered_at strings containing expiry timezones/text
-    await db.execute(`UPDATE codes SET expires_at = discovered_at, discovered_at = '' WHERE discovered_at LIKE '%(PT)%' OR discovered_at LIKE '%UTC%' OR discovered_at LIKE '%Valid%'`);
+    await db.execute(`UPDATE codes SET expires_at = discovered_at, discovered_at = '' WHERE expires_at = '' AND (discovered_at LIKE '%(PT)%' OR discovered_at LIKE '%UTC%' OR discovered_at LIKE '%Valid%')`);
     // Cleanup corrupt or invalid expires_at dates not matching YYYY-MM-DD format
-    await db.execute(`UPDATE codes SET expires_at = '' WHERE expires_at != '' AND expires_at NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`);
+    await db.execute(`UPDATE codes SET expires_at = '' WHERE expires_at NOT IN ('', 'Permanent') AND expires_at NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`);
   } catch {}
 };
 
@@ -303,6 +276,22 @@ export async function initDb() {
       } else {
         throw err;
       }
+    }
+  }
+}
+
+export async function pruneHistory() {
+  const cutoff = days => new Date(Date.now() - days * 86400000).toISOString();
+  const month = cutoff(30);
+  const db = getDbClient();
+  // Keep write locks short even on the first run against a large database.
+  for (const [sql, args] of [
+    ["DELETE FROM system_logs WHERE id IN (SELECT id FROM system_logs WHERE timestamp < ? AND timestamp != '' AND (level='INFO' OR timestamp < ?) LIMIT 1000)", [cutoff(14), month]],
+    ["DELETE FROM runs WHERE id IN (SELECT id FROM runs WHERE finished_at != '' AND finished_at < ? AND status != 'running' LIMIT 1000)", [month]],
+    ["DELETE FROM discord_cooldowns WHERE until_ms <= ?", [Date.now()]]
+  ]) {
+    while ((await db.execute({ sql, args })).rowsAffected === 1000) {
+      await new Promise(resolve => setImmediate(resolve));
     }
   }
 }
@@ -403,20 +392,55 @@ export async function getAllSourceHealth() {
   return res.rows;
 }
 
-export async function saveCodeCandidate(candidate) {
-  const db = getDbClient();
-  const rawCode = cleanCodeString(candidate.code);
-  if (!rawCode || !isValidCode(rawCode)) {
-    return { record: null, eventType: null };
-  }
-  if (isInstructionalReward(candidate.rewards)) {
-    return { record: null, eventType: null };
-  }
-  candidate.code = rawCode;
-  const cleanedRewards = cleanRewards(candidate.rewards || "", candidate.code);
-  candidate.rewards = cleanedRewards;
-  candidate.server = formatServer(candidate.server);
+export function allowsGame(hook, game) {
+  return hook.allGames !== false || (Array.isArray(hook.games) && hook.games.includes(game));
+}
 
+export async function saveCodeCandidate(candidate, hooks = []) {
+  const [saved] = await saveCodeBatch([candidate], hooks);
+  return saved ?? { record: null, eventType: null };
+}
+
+export async function saveCodeBatch(candidates, hooks = []) {
+  const today = new Date().toISOString().slice(0, 10);
+  const unique = new Map();
+  for (const input of candidates) {
+    const code = cleanCodeString(input.code);
+    if (!code || !isValidCode(code) || isInstructionalReward(input.rewards)) continue;
+    const key = JSON.stringify([input.game, code]);
+    const prev = unique.get(key);
+    const item = { ...input, code, rewards: cleanRewards(input.rewards || "", code), server: formatServer(input.server) };
+    item.sources = [...new Set([...(prev?.sources || []), ...(item.sources || [])])];
+    if (prev) {
+      item.rewards ||= prev.rewards;
+      item.discovered ||= prev.discovered;
+      item.notes ||= prev.notes;
+      item.needsReview ||= prev.needsReview;
+      item.isManual ||= prev.isManual;
+      if (!item.server || item.server === "All") item.server = prev.server;
+      if (!item.codeType || item.codeType === "redeem") item.codeType = prev.codeType;
+      if (!parseExpiryDate(item.expires) && formatExpiry(item.expires) !== "Permanent") item.expires = prev.expires;
+      const earlierExpiry = parseExpiryDate(prev.expires);
+      if (earlierExpiry && earlierExpiry < today) item.expires = earlierExpiry;
+      if (prev.status === "expired") item.status = "expired";
+      else if (item.status !== "expired" && prev.status === "active") item.status = "active";
+    }
+    if (item.status !== "expired" && item.sources.length >= 2) item.status = "active";
+    unique.set(key, item);
+  }
+  if (!unique.size) return [];
+  const db = getDbClient();
+  const writes = [], events = [];
+  for (const candidate of unique.values()) {
+    const { write, jobs, eventType } = await prepareCandidate(db, candidate, hooks);
+    events.push({ index: writes.length, eventType });
+    writes.push(write, ...jobs);
+  }
+  const results = await db.batch(writes, "write");
+  return events.map(({ index, eventType }) => ({ record: results[index].rows[0], eventType }));
+}
+
+async function prepareCandidate(db, candidate, hooks) {
   const now = new Date();
   const nowIso = now.toISOString();
   const todayStr = nowIso.split("T")[0];
@@ -442,20 +466,12 @@ export async function saveCodeCandidate(candidate) {
   }
 
   // Write-time validation: Ensure expires_at matches YYYY-MM-DD or 'Permanent' or is empty
-  let finalExpiresAt = isoParsedExpiry || "";
-  if (!finalExpiresAt && rawExpires) {
-    const formatted = formatExpiry(rawExpires);
-    if (formatted === "Permanent" || /^\d{4}-\d{2}-\d{2}$/.test(formatted)) {
-      finalExpiresAt = formatted;
-    }
-  }
-  if (finalExpiresAt && finalExpiresAt !== "Permanent" && !/^\d{4}-\d{2}-\d{2}$/.test(finalExpiresAt)) {
-    finalExpiresAt = "";
-  }
+  const finalExpiresAt = isoParsedExpiry || (formatExpiry(rawExpires) === "Permanent" ? "Permanent" : "");
 
+  let write;
   if (!existing) {
     eventType = computedStatus === "expired" ? null : "new_code";
-    await db.execute({
+    write = {
       sql: `
         INSERT INTO codes (
           game, code, status, code_type, server, rewards, discovered_at, expires_at,
@@ -474,13 +490,13 @@ export async function saveCodeCandidate(candidate) {
         finalExpiresAt,
         isPastExpiryDate ? (candidate.notes ? `${candidate.notes} | Auto-expired: past parsed expiry` : "Auto-expired: past parsed expiry date") : (candidate.notes || "Initial candidate discovery"),
         candidate.needsReview ? 1 : 0,
-        1,
+        Math.max(1, newSources.length),
         candidate.isManual ? 1 : 0,
         nowIso,
         nowIso,
         JSON.stringify(newSources)
       ]
-    });
+    };
   } else {
     let oldSources = [];
     try {
@@ -519,7 +535,7 @@ export async function saveCodeCandidate(candidate) {
       notes = notes ? `${notes} | Auto-expired: past parsed expiry` : "Auto-expired: past parsed expiry date";
     }
 
-    await db.execute({
+    write = {
       sql: `
         UPDATE codes SET
           status = ?,
@@ -550,15 +566,19 @@ export async function saveCodeCandidate(candidate) {
         candidate.game,
         candidate.code
       ]
-    });
+    };
   }
 
-  const updatedRes = await db.execute({
-    sql: `SELECT * FROM codes WHERE game = ? AND code = ?`,
-    args: [candidate.game, candidate.code]
-  });
-
-  return { record: updatedRes.rows[0], eventType };
+  const jobs = eventType ? hooks.filter(h => h.enabled && h.url && h.id && allowsGame(h, candidate.game)).map(h => ({
+    sql: `INSERT INTO delivery_queue (game, code, webhook_id, event_type)
+          SELECT ?, ?, ?, ? WHERE NOT EXISTS (
+            SELECT 1 FROM deliveries WHERE game=? AND code=? AND webhook_id=? AND error=''
+              AND (event_type=? OR ?='new_code'))
+          ON CONFLICT(game, code, webhook_id, event_type) DO NOTHING`,
+    args: [candidate.game, candidate.code, h.id, eventType, candidate.game, candidate.code, h.id, eventType, eventType]
+  })) : [];
+  write.sql += " RETURNING *";
+  return { write, jobs, eventType };
 }
 
 export async function updateCodeStatus(game, code, status) {
@@ -625,7 +645,7 @@ export async function getCodeRecords({ game, status, code_type, search, sort, or
   if (sortCol) {
     query += ` ORDER BY ${sortCol} ${sortDir}, last_seen_at DESC LIMIT ? OFFSET ?`;
   } else {
-    query += ` ORDER BY CASE WHEN status = 'active' THEN 1 WHEN status = 'unconfirmed' THEN 2 ELSE 3 END, last_seen_at DESC LIMIT ? OFFSET ?`;
+    query += ` ORDER BY ${FEED_ORDER} LIMIT ? OFFSET ?`;
   }
   const safeLimit = Math.min(Math.max(1, Number(limit) || 200), 1000);
   const safeOffset = Math.max(0, Number(offset) || 0);
@@ -763,9 +783,9 @@ export async function hasDelivered(game, code, webhookId, eventType) {
   return res.rows.length > 0;
 }
 
-export async function recordDelivery(game, code, webhookId, eventType, messageId = "", error = "") {
+export async function recordDelivery(game, code, webhookId, eventType, messageId = "", error = "", transition = null) {
   const db = getDbClient();
-  await db.execute({
+  const receipt = {
     sql: `
       INSERT INTO deliveries (game, code, webhook_id, event_type, sent_at, message_id, error)
       VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -775,7 +795,9 @@ export async function recordDelivery(game, code, webhookId, eventType, messageId
         error = excluded.error
     `,
     args: [game, code, webhookId, eventType, new Date().toISOString(), messageId, error]
-  });
+  };
+  if (transition) await db.batch([receipt, transition], "write");
+  else await db.execute(receipt);
 }
 
 export async function deleteSourceHealth(id) {

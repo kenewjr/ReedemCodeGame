@@ -8,6 +8,7 @@ services:
     environment:
       - PORT=3000
       - POLL_SECONDS=60
+      - PRUNE_HISTORY=${PRUNE_HISTORY:-1}
       - DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/your/webhook/url
       - CAMOFOX_URL=http://camofox:9377
     volumes:

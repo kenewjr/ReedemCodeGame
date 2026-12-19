@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RedeemRelay — Multi-Game Redeem Code Aggregator</title>
-  <meta name="description" content="24/7 redeem code aggregator for Honkai: Star Rail, Genshin Impact, Wuthering Waves, Arknights: Endfield, Neverness to Everness, and Zenless Zone Zero with Discord webhook relay.">
+  <meta name="description" content="24/7 redeem code aggregator for Honkai: Star Rail, Genshin Impact, Wuthering Waves, Arknights: Endfield, Neverness to Everness, Zenless Zone Zero, and Silver Palace with Discord webhook relay.">
   <!-- DaisyUI + Tailwind CDN -->
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.10/dist/full.min.css" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=3.3.0">
+  <link rel="stylesheet" href="style.css?v=4.1.0">
 </head>
 <body class="min-h-screen overflow-x-hidden">
 
@@ -42,7 +42,7 @@
           </div>
           <div class="logo-text">
             <h2>RedeemRelay</h2>
-            <span class="version-tag">v3.3.0 • 24/7 Engine</span>
+            <span class="version-tag">v4.1.0 • 24/7 Engine</span>
           </div>
         </div>
         <button id="btnToggleSidebarCollapse" class="btn-sidebar-collapse" title="Toggle Sidebar">
@@ -142,7 +142,7 @@
               </div>
               <div class="stat-data">
                 <span class="stat-value" id="statTotalCodes">0</span>
-                <span class="stat-label">Total Codes (6 Games)</span>
+                <span class="stat-label">Total Codes (7 Games)</span>
               </div>
             </div>
 
@@ -177,12 +177,12 @@
             </div>
           </section>
 
-          <!-- 6-Game Realtime Matrix Grid -->
+          <!-- 7-Game Realtime Matrix Grid -->
           <div class="mb-12">
             <div class="flex-between mb-8">
               <div>
                 <h3 class="font-bold text-sm text-white">🎮 Game Coverage &amp; Code Breakdown</h3>
-                <span class="text-xs text-muted">Real-time code availability across 6 supported titles</span>
+                <span class="text-xs text-muted">Real-time code availability across 7 supported titles</span>
               </div>
             </div>
             <div id="gameMatrixGrid" class="game-matrix-grid">
@@ -237,6 +237,7 @@
                           <option value="endfield">🛡️ Arknights: Endfield</option>
                           <option value="nte">🌆 Neverness to Everness</option>
                           <option value="zzz">⚡ Zenless Zone Zero</option>
+                          <option value="silverpalace">♔ Silver Palace</option>
                         </select>
                       </div>
                       <div class="form-field">
@@ -286,6 +287,7 @@
                         <option value="endfield">Endfield Only</option>
                         <option value="nte">NTE Only</option>
                         <option value="zzz">ZZZ Only</option>
+                        <option value="silverpalace">Silver Palace Only</option>
                       </select>
                     </div>
                     <div class="form-field">
@@ -342,6 +344,7 @@
                   <button class="pill pill-endfield" data-game="endfield">Endfield</button>
                   <button class="pill pill-nte" data-game="nte">NTE</button>
                   <button class="pill pill-zzz" data-game="zzz">ZZZ</button>
+                  <button class="pill pill-silverpalace" data-game="silverpalace">Silver Palace</button>
                 </div>
               </div>
               <div class="filter-group">
@@ -393,7 +396,7 @@
             <div class="panel-toolbar">
               <div class="toolbar-title">
                 <h3>🌐 Source Health Monitor</h3>
-                <span class="subtitle">Real-time status of multi-source scrapers and API fetchers across 6 games</span>
+                <span class="subtitle">Real-time status of multi-source scrapers and API fetchers across 7 games</span>
               </div>
               <button class="btn btn-secondary btn-sm" id="btnRefreshSources">Refresh Status</button>
             </div>
@@ -422,6 +425,34 @@
 
         <!-- ─── TAB 3: SYSTEM LOGS ─── -->
         <div id="logsTab" class="tab-pane">
+          <div class="panel-toolbar">
+            <div class="toolbar-title">
+              <h3>Runtime performance</h3>
+              <span class="subtitle" id="runtimeMetrics" role="status">Loading…</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="refreshMetrics">Refresh metrics</button>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-card"><div class="stat-data"><span class="stat-value" id="httpCount">—</span><span class="stat-label">HTTP requests</span></div></div>
+            <div class="stat-card"><div class="stat-data"><span class="stat-value" id="httpMean">—</span><span class="stat-label">Mean response</span></div></div>
+            <div class="stat-card"><div class="stat-data"><span class="stat-value" id="memoryRss">—</span><span class="stat-label">Memory · RSS</span></div></div>
+            <div class="stat-card"><div class="stat-data"><span class="stat-value" id="pollDuration">—</span><span class="stat-label">Last poll</span></div></div>
+          </div>
+          <div class="glass-panel table-panel" style="margin-bottom:16px">
+            <div class="panel-toolbar">
+              <div class="toolbar-title">
+                <h3>Discord · Delivery Queue</h3>
+                <span class="subtitle" id="deliverySummary" role="status">Loading…</span>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="refreshQueue">Refresh queue</button>
+            </div>
+            <div class="table-container" style="max-height:260px;overflow:auto">
+              <table class="modern-table font-mono text-xs" aria-label="Latest 50 retries and failures">
+                <thead><tr><th>Game / Code</th><th>Stage</th><th>Status</th><th>Attempts</th><th>Retry</th><th>Reason</th></tr></thead>
+                <tbody id="deliveryRows"></tbody>
+              </table>
+            </div>
+          </div>
           <div class="glass-panel table-panel">
             <div class="panel-toolbar">
               <div class="toolbar-title">
@@ -521,6 +552,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=3.3.0"></script>
+  <script type="module" src="app.js?v=4.1.0"></script>
 </body>
 </html>

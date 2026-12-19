@@ -11,7 +11,8 @@ export const DEFAULT_CONFIG = {
     wuwa: { enabled: true },
     endfield: { enabled: true },
     nte: { enabled: true },
-    zzz: { enabled: true }
+    zzz: { enabled: true },
+    silverpalace: { enabled: true }
   },
   webhooks: [
     {
@@ -32,6 +33,11 @@ let _cachedConfig = null;
 
 export function loadConfig() {
   if (_cachedConfig) return _cachedConfig;
+  if (process.env.TEST_DB_PATH) {
+    _cachedConfig = structuredClone(DEFAULT_CONFIG);
+    _cachedConfig.webhooks[0].url = "";
+    return _cachedConfig;
+  }
   if (!fs.existsSync(CONFIG_PATH)) {
     saveConfig(DEFAULT_CONFIG);
     return _cachedConfig;
@@ -53,6 +59,10 @@ export function loadConfig() {
 }
 
 export function saveConfig(cfg) {
+  if (process.env.TEST_DB_PATH) {
+    _cachedConfig = cfg;
+    return;
+  }
   const dir = path.dirname(CONFIG_PATH);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });

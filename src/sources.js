@@ -1,4 +1,26 @@
 export const SOURCES = [
+  // Silver Palace
+  {
+    id: "silverpalace-beebom",
+    game: "silverpalace",
+    type: "html-cheerio",
+    url: "https://beebom.com/silver-palace-codes/",
+    enabled: true
+  },
+  {
+    id: "silverpalace-pocketgamer",
+    game: "silverpalace",
+    type: "html-cheerio",
+    url: "https://www.pocketgamer.com/silver-palace/available-codes-and-how-to-redeem-them/",
+    enabled: true
+  },
+  {
+    id: "silverpalace-eurogamer",
+    game: "silverpalace",
+    type: "html-cheerio",
+    url: "https://www.eurogamer.net/silver-palace-codes",
+    enabled: true
+  },
   // HSR
   {
     id: "hsr-hoyo-codes",
@@ -43,6 +65,20 @@ export const SOURCES = [
     enabled: true
   },
 
+  {
+    id: "hsr-beebom",
+    game: "hsr",
+    type: "html-cheerio",
+    url: "https://beebom.com/honkai-star-rail-redeem-codes/",
+    enabled: true
+  },
+  {
+    id: "hsr-pocketgamer",
+    game: "hsr",
+    type: "html-cheerio",
+    url: "https://www.pocketgamer.com/honkai-star-rail/codes/",
+    enabled: true
+  },
   // Genshin Impact
   {
     id: "genshin-hoyo-codes",
@@ -87,6 +123,20 @@ export const SOURCES = [
     enabled: true
   },
 
+  {
+    id: "genshin-beebom",
+    game: "genshin",
+    type: "html-cheerio",
+    url: "https://beebom.com/genshin-impact-codes-how-redeem/",
+    enabled: true
+  },
+  {
+    id: "genshin-pocketgamer",
+    game: "genshin",
+    type: "html-cheerio",
+    url: "https://www.pocketgamer.com/genshin-impact/codes/",
+    enabled: true
+  },
   // Wuthering Waves
   {
     id: "wuwa-fandom",
@@ -124,6 +174,20 @@ export const SOURCES = [
     enabled: true
   },
 
+  {
+    id: "wuwa-beebom",
+    game: "wuwa",
+    type: "html-cheerio",
+    url: "https://beebom.com/wuthering-waves-redeem-codes/",
+    enabled: true
+  },
+  {
+    id: "wuwa-pocketgamer",
+    game: "wuwa",
+    type: "html-cheerio",
+    url: "https://www.pocketgamer.com/wuthering-waves/codes/",
+    enabled: true
+  },
   // Arknights: Endfield
   {
     id: "endfield-game8",
@@ -147,6 +211,27 @@ export const SOURCES = [
     enabled: true
   },
 
+  {
+    id: "endfield-pocketgamer",
+    game: "endfield",
+    type: "html-cheerio",
+    url: "https://www.pocketgamer.com/arknights-endfield/codes/",
+    enabled: true
+  },
+  {
+    id: "endfield-beebom",
+    game: "endfield",
+    type: "html-cheerio",
+    url: "https://beebom.com/arknights-endfield-codes/",
+    enabled: true
+  },
+  {
+    id: "endfield-eurogamer",
+    game: "endfield",
+    type: "html-cheerio",
+    url: "https://www.eurogamer.net/arknights-endfield-codes",
+    enabled: true
+  },
   // Neverness to Everness
   {
     id: "nte-pcgamesn",
@@ -219,5 +304,19 @@ export const SOURCES = [
     type: "html-cheerio",
     url: "https://www.destructoid.com/zenless-zone-zero-codes/",
     enabled: true
-  }
+  },
+  {
+    id: "zzz-beebom",
+    game: "zzz",
+    type: "html-cheerio",
+    url: "https://beebom.com/zenless-zone-zero-codes/",
+    enabled: true
+  },
+  {
+    id: "zzz-pocketgamer",
+    game: "zzz",
+    type: "html-cheerio",
+    url: "https://www.pocketgamer.com/zenless-zone-zero/codes/",
+    enabled: true
+  },
 ];

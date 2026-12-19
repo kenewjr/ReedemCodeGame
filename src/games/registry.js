@@ -29,6 +29,13 @@ export const GAME_REGISTRY = {
     redeemUrl: "https://nte.hotta.hk/",
     hasWebRedemption: false
   },
+  silverpalace: {
+    id: "silverpalace",
+    name: "Silver Palace",
+    redeemUrl: "https://silverpalace.elementagames.com/en-us/",
+    hasWebRedemption: false,
+    redeemInstructions: "Settings → Account → Redemption Code"
+  },
   zzz: {
     id: "zzz",
     name: "Zenless Zone Zero",
